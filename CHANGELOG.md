@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.1.51] - 2026-11-28
+
+### Bug fixes
+
+- return package cleanup to the classic PAT (#1050)
+- fail a package cleanup leg whose deletes were not done (#1051)
+- delete packages with GITHUB_TOKEN in package cleanup (#1055)
+
+### CI
+
+- run the container jobs as the App (#1048)
+
+### Chores
+
+- sync the managed files with the released templates (#1040)
+- refresh upstream inputs (#1041)
+- sync the managed files with the released templates (#1059)
+- sync the managed files with the released templates (#1061)
+- refresh upstream inputs (#1062)
+- refresh upstream inputs (#1064)
+
+### Documentation
+
+- say GHCR_CLEANUP_TOKEN lives only in the automation environment (#1047)
+- narrow the package-cleanup identity-exception reason to deletes and untags (#1058)
+
+### Features
+
+- pin actionlint's per-architecture digests in source (#974)
+- pin shellcheck's and shfmt's per-architecture digests in source (#994)
+- pin git-cliff's per-architecture digests in source (#995)
+
+### Reverts
+
+- log in to GHCR with GITHUB_TOKEN again for the dev rebuild (#1045)
+
 ## [2.1.50] - 2026-11-24
 
 ### CI
