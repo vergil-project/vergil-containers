@@ -18,11 +18,16 @@ release in another major raises `MajorVersionError` before anything is written
 (#914).
 
 **Digests in source.** A prebuilt tool in TOOL_DIGESTS (cargo-nextest,
-cargo-deny, hadolint, opentofu, nfpm, trivy, scorecard, uv, yq) also has its
-per-architecture sha256 pinned in its fragment, `ARG <STEM>_SHA256_AMD64=` and
-`_ARM64=` (epic vergil-project/.github#1165, spec §6.3;
-vergil-containers#945), and the image build verifies against those, not
-against a checksum it downloads. Each such fragment pins exactly one tool, so
+cargo-deny, hadolint, opentofu, nfpm, trivy, scorecard, uv, yq, actionlint,
+shellcheck, shfmt, git-cliff) also has its per-architecture sha256 pinned in its
+fragment, `ARG <STEM>_SHA256_AMD64=` and `_ARM64=` (epic
+vergil-project/.github#1165, spec §6.3; vergil-containers#945, #974, #994,
+#995), and the image build verifies against those, not against a checksum it
+downloads. A tool whose release publishes no SHA-256 has its digests computed
+by the refresh from the release asset itself: shellcheck and shfmt publish no
+checksum at all, so theirs are trusted on first sight (once pinned, any later
+change to that asset fails the build); git-cliff publishes a SHA-512 per
+asset, which the downloaded asset must match first. Each such fragment pins exactly one tool, so
 the refresh's path fence ties each digest to its own tool's version. `--write`
 resolves them from the release's checksum files at the version it writes and
 writes versions and digests together, all or nothing, so a refresh PR shows
@@ -41,6 +46,7 @@ and never touch the network.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -149,7 +155,13 @@ ARCHES = ("AMD64", "ARM64")
 #             file with one column per algorithm, in the order a second file
 #             (`hashes_order_url`) lists them, one name a line; the SHA-256
 #             column is found from that order (parse_checksum_columns).
-LAYOUTS = ("single", "list", "columns")
+#   asset   - no SHA-256 file: `checksum_urls` names the asset itself, which
+#             the refresh downloads and hashes (fetch_asset). With no
+#             `sha512_urls` the release publishes no checksum and the digest is
+#             trusted on first sight (vergil-containers#994); with them, the
+#             asset's SHA-512 must first match the release's per-asset
+#             `<sha512>  <asset>` file (parse_sha512; vergil-containers#995).
+LAYOUTS = ("single", "list", "columns", "asset")
 
 
 @dataclass(frozen=True)
@@ -157,15 +169,19 @@ class DigestSource:
     """Where a prebuilt tool's release publishes each architecture's sha256.
 
     `checksum_urls` maps each of ARCHES to the URL template of the release's
-    checksum file for that architecture's asset, and `assets` to the asset's
-    file name; both take `{version}`, the bare `x.y.z` of the ARG. `layout`
+    checksum file for that architecture's asset (for the `asset` layout, of the
+    asset itself), and `assets` to the asset's file name; both take
+    `{version}`, the bare `x.y.z` of the ARG. `layout`
     (one of LAYOUTS) says how the file is laid out; a `columns` source also
-    names `hashes_order_url`, the template of its algorithm order file."""
+    names `hashes_order_url`, the template of its algorithm order file. An
+    `asset` source may name `sha512_urls`, each architecture's per-asset
+    SHA-512 file, which the downloaded asset must match."""
 
     checksum_urls: dict[str, str]
     assets: dict[str, str]
     layout: str = "single"
     hashes_order_url: str | None = None
+    sha512_urls: dict[str, str] | None = None
 
 
 _NEXTEST_DOWNLOAD = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-{version}/"
@@ -181,6 +197,17 @@ def _release_list(checksum_url: str, assets: dict[str, str]) -> DigestSource:
     """A DigestSource whose release publishes one `list` checksum file,
     `checksum_url`, for every architecture's asset."""
     return DigestSource(checksum_urls={arch: checksum_url for arch in ARCHES}, assets=assets, layout="list")
+
+
+def _release_assets(download: str, assets: dict[str, str], sha512_suffix: str | None = None) -> DigestSource:
+    """A DigestSource whose release publishes no SHA-256: the refresh hashes
+    each architecture's asset, `download` + its name, itself. With
+    `sha512_suffix`, the release publishes `<asset><suffix>`, a per-asset
+    SHA-512 file the asset must match first."""
+    sha512_urls = None if sha512_suffix is None else {
+        arch: download + asset + sha512_suffix for arch, asset in assets.items()}
+    return DigestSource(checksum_urls={arch: download + asset for arch, asset in assets.items()},
+                        assets=assets, layout="asset", sha512_urls=sha512_urls)
 
 # tool → its DigestSource, for every prebuilt tool whose per-architecture
 # sha256 is pinned in source beside its version (epic vergil-project/.github
@@ -241,6 +268,27 @@ TOOL_DIGESTS = {
         layout="columns",
         hashes_order_url=f"{_YQ_DOWNLOAD}checksums_hashes_order",
     ),
+    # actionlint's actionlint_<version>_checksums.txt lists every asset of the
+    # release, `<digest>  <asset>` (vergil-containers#974).
+    "actionlint": _release_list(
+        "https://github.com/rhysd/actionlint/releases/download/v{version}/actionlint_{version}_checksums.txt",
+        {"AMD64": "actionlint_{version}_linux_amd64.tar.gz", "ARM64": "actionlint_{version}_linux_arm64.tar.gz"}),
+    # shellcheck and shfmt publish no checksums, so the refresh hashes each
+    # asset itself (vergil-containers#994).
+    "shellcheck": _release_assets(
+        "https://github.com/koalaman/shellcheck/releases/download/v{version}/",
+        {"AMD64": "shellcheck-v{version}.linux.x86_64.tar.xz", "ARM64": "shellcheck-v{version}.linux.aarch64.tar.xz"}),
+    "shfmt": _release_assets(
+        "https://github.com/mvdan/sh/releases/download/v{version}/",
+        {"AMD64": "shfmt_v{version}_linux_amd64", "ARM64": "shfmt_v{version}_linux_arm64"}),
+    # git-cliff publishes only a `<asset>.sha512` per tarball, `<sha512>  <asset>`:
+    # the refresh checks the tarball against it, then pins the tarball's
+    # SHA-256 (vergil-containers#995).
+    "git-cliff": _release_assets(
+        "https://github.com/orhun/git-cliff/releases/download/v{version}/",
+        {"AMD64": "git-cliff-{version}-x86_64-unknown-linux-gnu.tar.gz",
+         "ARM64": "git-cliff-{version}-aarch64-unknown-linux-gnu.tar.gz"},
+        sha512_suffix=".sha512"),
 }
 
 # A release tag page (`.../releases/tag/<tag>`) or a release asset
@@ -457,6 +505,40 @@ def _curl_text(url: str) -> str:
             raise ResolutionError(f"{url}: unreadable checksum body: {exc}") from exc
 
 
+def _curl_hashes(url: str) -> dict[str, str]:
+    """Default asset fetcher: GET `url` with curl (retrying transient errors,
+    failing on an HTTP error) into a file, and return its digests,
+    {"sha256": <hex>, "sha512": <hex>}. Raises ResolutionError on any curl
+    failure, an unreadable file or an empty body."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "asset"
+        try:
+            subprocess.run(
+                ["curl", "-fsSL", "--retry", "5", "--retry-all-errors", "--retry-delay", "2",
+                 url, "-o", str(out)],
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise ResolutionError(f"curl failed fetching {url}: {exc.stderr.strip() or exc}") from exc
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ResolutionError(f"curl failed fetching {url}: {exc}") from exc
+        sha256, sha512 = hashlib.sha256(), hashlib.sha512()
+        try:
+            with out.open("rb") as body:
+                for chunk in iter(lambda: body.read(1 << 20), b""):
+                    sha256.update(chunk)
+                    sha512.update(chunk)
+            size = out.stat().st_size
+        except OSError as exc:
+            raise ResolutionError(f"{url}: unreadable asset: {exc}") from exc
+        if size == 0:
+            raise ResolutionError(f"{url}: the asset is empty")
+        return {"sha256": sha256.hexdigest(), "sha512": sha512.hexdigest()}
+
+
 def parse_checksum(where: str, text: str, asset: str) -> str:
     """The sha256 in a release checksum file: one line, holding the digest
     alone or `<digest>  <file>` (a leading `*` on the file, binary mode, is
@@ -473,6 +555,28 @@ def parse_checksum(where: str, text: str, asset: str) -> str:
         raise ResolutionError(f"{where}: {parts[0]!r} is not a SHA-256 hex digest")
     if len(parts) == 2 and parts[1].lstrip("*") != asset:
         raise ResolutionError(f"{where}: the checksum is for {parts[1]!r}, not {asset!r}")
+    return digest
+
+
+_SHA512_HEX = re.compile(r"^[0-9a-f]{128}$")
+
+
+def parse_sha512(where: str, text: str, asset: str) -> str:
+    """The SHA-512 in a release's per-asset checksum file: one line,
+    `<sha512>  <file>` (a leading `*` on the file, binary mode, is allowed),
+    the file being `asset`. Raises ResolutionError, naming `where`, on
+    anything else."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(lines) != 1:
+        raise ResolutionError(f"{where}: expected one SHA-512 line, got {len(lines)}")
+    parts = lines[0].split()
+    if len(parts) != 2:
+        raise ResolutionError(f"{where}: expected '<sha512>  <file>', got {lines[0]!r}")
+    digest = parts[0].lower()
+    if not _SHA512_HEX.match(digest):
+        raise ResolutionError(f"{where}: {parts[0]!r} is not a SHA-512 hex digest")
+    if parts[1].lstrip("*") != asset:
+        raise ResolutionError(f"{where}: the SHA-512 is for {parts[1]!r}, not {asset!r}")
     return digest
 
 
@@ -523,11 +627,13 @@ def parse_checksum_columns(where: str, text: str, order: str, asset: str) -> str
     return _hex_digest(where, rows[0][column])
 
 
-def resolve_digests(tool: str, version: str, fetch=_curl_text) -> dict[str, str]:
+def resolve_digests(tool: str, version: str, fetch=_curl_text, fetch_asset=_curl_hashes) -> dict[str, str]:
     """Resolve `tool`'s per-architecture sha256 at `version` from its release's
     checksum files (TOOL_DIGESTS) → {"AMD64": <hex>, "ARM64": <hex>}. `fetch`
-    takes a URL and returns its body as text. A missing or malformed checksum
-    raises ResolutionError naming the tool and the architecture."""
+    takes a URL and returns its body as text; `fetch_asset`, used for the
+    `asset` layout only, takes an asset's URL and returns its digests
+    (_curl_hashes). A missing or malformed checksum, or an asset that cannot
+    be fetched, raises ResolutionError naming the tool and the architecture."""
     source = TOOL_DIGESTS.get(tool)
     if source is None:
         raise ResolutionError(f"{tool}: no digest source in TOOL_DIGESTS")
@@ -536,6 +642,8 @@ def resolve_digests(tool: str, version: str, fetch=_curl_text) -> dict[str, str]
     order_template = source.hashes_order_url
     if (source.layout == "columns") != (order_template is not None):
         raise ResolutionError(f"{tool}: a hash order file goes with the columns layout, and only with it")
+    if source.sha512_urls is not None and source.layout != "asset":
+        raise ResolutionError(f"{tool}: a SHA-512 file goes with the asset layout only")
     bodies: dict[str, str] = {}
 
     def body(where: str, url: str) -> str:
@@ -554,6 +662,22 @@ def resolve_digests(tool: str, version: str, fetch=_curl_text) -> dict[str, str]
             raise ResolutionError(f"{where}: TOOL_DIGESTS names no checksum for this architecture")
         url = source.checksum_urls[arch].format(version=version)
         asset = source.assets[arch].format(version=version)
+        if source.layout == "asset":
+            try:
+                hashes = fetch_asset(url)
+            except ResolutionError as exc:
+                raise ResolutionError(f"{where}: no asset: {exc}") from exc
+            if source.sha512_urls is not None:
+                if arch not in source.sha512_urls:
+                    raise ResolutionError(f"{where}: TOOL_DIGESTS names no SHA-512 file for this architecture")
+                sha512_url = source.sha512_urls[arch].format(version=version)
+                published = parse_sha512(f"{where} ({sha512_url})", body(where, sha512_url), asset)
+                if hashes.get("sha512", "").lower() != published:
+                    raise ResolutionError(
+                        f"{where}: {url} does not match the release's SHA-512 ({sha512_url}): "
+                        "the asset may have been tampered with; nothing is pinned")
+            digests[arch] = _hex_digest(f"{where} ({url})", hashes.get("sha256", ""))
+            continue
         text = body(where, url)
         if source.layout == "single":
             digests[arch] = parse_checksum(f"{where} ({url})", text, asset)
@@ -623,7 +747,7 @@ def write(docker_root: Path, resolved: dict[str, str],
 
 
 def main(argv: list[str], docker_root: Path | None = None,
-         fetch=_curl_location, fetch_text=_curl_text) -> int:
+         fetch=_curl_location, fetch_text=_curl_text, fetch_asset=_curl_hashes) -> int:
     """Resolve every tool's latest version, and every TOOL_DIGESTS tool's
     digests at that version, before writing anything; print them, or with
     `--write` write them (see write). Any failed lookup raises ResolutionError
@@ -631,7 +755,8 @@ def main(argv: list[str], docker_root: Path | None = None,
     docker_root = Path(__file__).resolve().parent.parent if docker_root is None else docker_root
     resolved = resolve_all(fetch=fetch)
     workflow_resolved = resolve_all(WORKFLOW_PIN_REPOS, fetch=fetch)
-    digests = {tool: resolve_digests(tool, resolved[tool], fetch=fetch_text) for tool in TOOL_DIGESTS}
+    digests = {tool: resolve_digests(tool, resolved[tool], fetch=fetch_text, fetch_asset=fetch_asset)
+               for tool in TOOL_DIGESTS}
     if "--write" not in argv:
         for tool, ver in sorted({**resolved, **workflow_resolved}.items()):
             print(f"{tool}\t{ver}")

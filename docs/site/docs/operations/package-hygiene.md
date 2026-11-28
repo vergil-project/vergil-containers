@@ -116,24 +116,44 @@ preview is the explicit exception:
 - **Preview on demand:** the same manual run with "Preview only" **checked**
   (the `dry_run` input set to `true`) only logs what it *would* delete. Use it
   before a change to the delete rules, and review the logs.
-- **App-token dry run:** the same manual run with "App-token dry run" checked
-  (the `app-token-dry-run` input set to `true`) is always a preview, whatever
-  "Preview only" says. Both jobs mint a token as the org automation App, with
-  `packages: write` only, and make every GHCR call with it. Nothing falls back
-  to `GHCR_CLEANUP_TOKEN` or `GITHUB_TOKEN`: if the token cannot be minted,
-  each leg fails. It checks that the App can list the packages the jobs prune
-  (epic
-  [vergil-project/.github#1494](https://github.com/vergil-project/.github/issues/1494)).
-  Scheduled runs and the other manual runs do not use the App token.
 
-A third job, `report`, deletes nothing. It reports the run to the org's
-operations queue (epic
+A third job, `verify-deletes`, checks that the deletes happened (see
+[Delete check](#delete-check)). A fourth, `report`, reports the run to the
+org's operations queue (epic
 [vergil-project/.github#1494](https://github.com/vergil-project/.github/issues/1494))
-under the name `package-cleanup`, taking both jobs as one result: any failed
-leg makes the run a failure. A failure opens, or comments on, the issue
+under the name `package-cleanup`, taking the three jobs as one result: any
+failed leg, or a failed delete check, makes the run a failure. Neither of
+these two jobs deletes anything. A failure opens, or comments on, the issue
 `ops: vergil-containers / package-cleanup failing`, and the first green run
 after it records the recovery. `package-cache-warm.yml` reports the same way,
 as `package-cache-warm`. Only runs on `develop` report.
+
+### Delete check
+
+The action treats a 404 on a version delete as success: it logs *"wasn't
+found while trying to delete it; treating as already deleted"* and goes on.
+GHCR answers 404 when the token may not delete the package, so a leg whose
+every delete failed used to end green: in run
+[45635208056](https://github.com/vergil-project/vergil-containers/actions/runs/45635208056)
+every delete failed that way
+([#1051](https://github.com/vergil-project/vergil-containers/issues/1051)).
+
+The action has no outputs that count its deletes, and a step cannot read its
+own job's log while the job runs. So the `verify-deletes` job runs once every
+leg has finished, failed legs included. It downloads each leg's log through the
+Actions API and runs `docker/versions/cleanup_verify.py`, which fails the job,
+with an error naming the leg and the package, when:
+
+- every delete the leg set out to make was answered "not found": the token
+  could not delete; or
+- a version answered "not found" is still among the package's active versions:
+  that delete did not happen either.
+
+A version answered "not found" that is really gone was deleted by something
+else between the action's listing and its delete, such as an overlapping run
+(see [Job ordering](#job-ordering)), and passes. A preview makes no deletes,
+so it always passes. The job retries a transient API failure with a back-off;
+one that persists fails the check.
 
 ### Rate limits
 
@@ -190,7 +210,8 @@ ghcr.io.
 
 If a package has no entry at all, the leg logs a *Manifest cache cold* warning
 and rebuilds the cache with a preview-only run of the action that selects
-nothing for deletion. It then checks the entry exists and fails if it does not.
+nothing for deletion, as the org automation App (see [Token](#token)). It then
+checks the entry exists and fails if it does not.
 That failure means the workflow's cache path or key no longer matches what the
 action writes, which can happen when the action is upgraded. The workflow
 copies the action's cache scheme, so the two workflows must pin the same action
@@ -201,7 +222,42 @@ To check that the cache is warm, read a cleanup leg's log: the line
 
 ### Token
 
-The default `GITHUB_TOKEN` can list and preview. If real deletion of org-owned
-package versions fails with a permissions error, provision a PAT with
-`delete:packages` and store it as the secret `GHCR_CLEANUP_TOKEN` — the
-workflow prefers it when present and falls back to `GITHUB_TOKEN` otherwise.
+The `cleanup` and `reap-aliases` jobs make every GHCR call with the
+workflow's own `GITHUB_TOKEN`, with `packages: write` and no other
+permission, and `verify-deletes` lists a package's versions with it, with
+`packages: read`. It is an identity exception to the rule that unattended jobs
+run as the org automation App (epic
+[vergil-project/.github#1494](https://github.com/vergil-project/.github/issues/1494)):
+GitHub Packages refuses App installation tokens for deletes and untags, though
+the App can list and read packages, and `GITHUB_TOKEN` is the
+[documented token](https://docs.github.com/en/packages/learn-github-packages/about-permissions-for-github-packages)
+for a workflow repository's own packages. The cleanup ran as the App once, in
+run
+[45635208056](https://github.com/vergil-project/vergil-containers/actions/runs/45635208056):
+every delete came back "wasn't found" and the one untag came back 403, so
+nothing was deleted
+([#1050](https://github.com/vergil-project/vergil-containers/issues/1050)).
+Run
+[45056026741](https://github.com/vergil-project/vergil-containers/actions/runs/45056026741)
+deleted 10,400 versions with `GITHUB_TOKEN`, none of them answered "wasn't
+found"
+([#1054](https://github.com/vergil-project/vergil-containers/issues/1054)).
+
+No personal access token is used, and nothing falls back to another token.
+`GITHUB_TOKEN` is always present, so the legs read no environment secret and declare no
+environment; only the `report` job declares the `automation` environment, to
+read the App's keys. The token reaches a package only while the package grants
+this repository access (see
+[Architecture](../architecture/index.md#ghcr-package-access-grants)). A
+package that does not answers its deletes 404, which the action logs as
+"wasn't found", and `verify-deletes` then fails the run.
+
+A cache-warm leg that has to rebuild its cache runs as the App: it mints an
+App token with `packages: read`, and fails if the token cannot be minted or
+comes back empty. That works because the rebuild only reads: it is a preview
+that never deletes or untags. The GHCR proof
+([vergil-project/.github#1516](https://github.com/vergil-project/.github/issues/1516))
+showed that the App can read these packages through the Packages API. It cannot
+push images through the registry, so the publish and nightly rebuild jobs still
+log in with `GITHUB_TOKEN` (see
+[Architecture](../architecture/index.md#authentication)).

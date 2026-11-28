@@ -1,8 +1,9 @@
 name: Package cleanup
 
 # Two deleting jobs, both live: they delete for real unless a manual run asks
-# for a preview. A third, `report`, deletes nothing: it reports the run's
-# result to the org's operations queue.
+# for a preview. A third, `verify-deletes`, checks that their deletes
+# happened, and a fourth, `report`, reports the run's result to the org's
+# operations queue. Neither of those deletes anything.
 #
 # `cleanup` prunes the untagged version cruft the publish pipeline mints on
 # every run (per-arch child manifests, provenance attestations, superseded
@@ -25,23 +26,19 @@ name: Package cleanup
 # `dry_run` input to true for a preview that only logs what would be deleted.
 # No repository variable arms or disarms it; what runs is what git records.
 #
-# Token: the default GITHUB_TOKEN can list/preview. Real deletion of
-# org-owned package versions may require a PAT with `delete:packages` stored
-# as the secret GHCR_CLEANUP_TOKEN; the workflow prefers it when present.
-# That token can write, so it lives only in the `automation` environment
-# (epic vergil-project/.github#1384), and both deleting jobs declare the
-# environment to read it, as `report` does for the automation App's keys. Only
-# develop and main may deploy to the environment.
-#
-# App-token dry run (epic vergil-project/.github#1494, spec §5.4): whether the
-# org automation App can list and delete GHCR package versions is unverified.
-# A manual run with the `app-token-dry-run` input set to true proves the read
-# half without risk: it is always a dry run, whatever `dry_run` says, and both
-# deleting jobs mint an App token with `permission-packages: write` and make
-# every GHCR call with it. There is no fallback to GHCR_CLEANUP_TOKEN or
-# GITHUB_TOKEN: a failed mint fails the leg, and so does an empty token (the
-# `App token is set` step, which stops the `||` fall-through, issue #388).
-# Scheduled runs, and manual runs with the input left false, are unchanged.
+# Token: every GHCR call in this workflow uses GITHUB_TOKEN, with
+# `packages: write` on the two deleting jobs and `packages: read` on
+# `verify-deletes`. Identity exception (epic vergil-project/.github#1494):
+# GitHub Packages refuses App installation tokens for deletes and untags,
+# though the App can list and read packages, and GITHUB_TOKEN is the
+# documented token for a workflow repository's own packages, so these jobs
+# cannot run as the org automation App. Run 45635208056 tried the App:
+# every delete came back "wasn't found" and the one untag came back 403
+# (vergil-containers#1050). Run 45056026741 made 10,400 deletes with
+# GITHUB_TOKEN and none came back "wasn't found" (vergil-containers#1054).
+# No personal access token and no fallback chain: GITHUB_TOKEN is always
+# present, so no job reads an `automation` environment secret but `report`,
+# which reads the App's keys.
 #
 # Rate limits (issue #652): every leg fetches every manifest of its package
 # from ghcr.io, and on a cold manifest cache that is ~25k registry GETs per
@@ -70,6 +67,18 @@ name: Package cleanup
 # a failed cleanup leg (`!cancelled()`): a reap does not depend on the prune
 # succeeding, and skipping it would let the aliases pile up.
 #
+# Delete check (issue #1051): the action treats a 404 on a version delete as
+# success ("wasn't found while trying to delete it; treating as already
+# deleted"), and a token that cannot delete gets exactly that 404, so in run
+# 45635208056 every delete failed and the legs still passed. The action has
+# no outputs, and a step cannot read its own job's log while the job runs, so
+# `verify-deletes` runs once every leg has finished. It downloads each leg's
+# log through the Actions API (its GITHUB_TOKEN has `actions: read` for
+# that), and docker/versions/cleanup_verify.py fails it, with an error naming
+# the leg and the package, when every delete of a leg was answered "not
+# found", or when a version answered "not found" is still present. A delete
+# raced by another deletion (issue #911) leaves the version gone, and passes.
+#
 # The cold start itself is avoided by package-cache-warm.yml, which restores
 # the action's manifest cache mid-week so GitHub's 7-day eviction never empties
 # it (issue #700). It copies the action's cache scheme, so bump the action
@@ -84,13 +93,10 @@ on:
         description: "Preview only — log what would be deleted, delete nothing"
         type: boolean
         default: false
-      app-token-dry-run:
-        description: "App-token dry run — preview only, every GHCR call as the automation App (no fallback)"
-        type: boolean
-        default: false
 
 permissions:
-  packages: write
+  # Read-only by default; each job that calls GHCR asks for the packages
+  # access it needs (see the header).
   contents: read
 
 # One run at a time, so two runs never delete at once: a reap leg of one run
@@ -110,7 +116,9 @@ permissions:
 # so that week's deletions wait, unreported, for the next scheduled run. A
 # dispatch from main deletes, but its result goes unreported: the report
 # action reports only from refs/heads/develop. A dispatch from any other
-# branch runs no job: the `automation` environment refuses it.
+# branch runs that branch's legs, which delete unless it is a preview, and
+# its delete check, but not `report`: the `automation` environment refuses
+# that job, so the run fails and nothing is reported.
 concurrency:
   group: package-cleanup
   cancel-in-progress: false
@@ -124,7 +132,9 @@ jobs:
   cleanup:
     name: "cleanup: ${{ matrix.package }}"
     runs-on: ubuntu-24.04
-    environment: automation
+    # Deletes through the Packages API, and checks out nothing.
+    permissions:
+      packages: write
     strategy:
       fail-fast: false
       # Rate-limit cap (issue #652): keep in step with reap-aliases.
@@ -153,29 +163,6 @@ jobs:
           - prod-pkg-rhel
           # END generated: versions (cleanup)
     steps:
-      # Only on an App-token dry run (see the header). No continue-on-error:
-      # a failed mint fails the leg before any GHCR call. Keep both steps
-      # identical to reap-aliases'.
-      - name: Generate app token
-        id: app-token
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.app-token-dry-run == true }}
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          permission-packages: write
-
-      - name: App token is set
-        id: app-token-set
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.app-token-dry-run == true }}
-        env:
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          if [ -z "${APP_TOKEN}" ]; then
-            echo "::error title=No App token::The App-token dry run minted no token; refusing to fall back to GHCR_CLEANUP_TOKEN or GITHUB_TOKEN."
-            exit 1
-          fi
-
       - name: Prune untagged versions (attempt 1)
         id: attempt1
         # A failure here is retried once below after a back-off; the leg's
@@ -185,13 +172,17 @@ jobs:
         with:
           owner: vergil-project
           packages: ${{ matrix.package }}
-          token: ${{ github.event_name == 'workflow_dispatch' && inputs.app-token-dry-run == true && steps.app-token.outputs.token || secrets.GHCR_CLEANUP_TOKEN || secrets.GITHUB_TOKEN }}
+          # Identity exception: GitHub Packages refuses App installation
+          # tokens for deletes and untags, though the App can list and read
+          # packages, and GITHUB_TOKEN is the documented token for a workflow
+          # repository's own packages (see the header).
+          token: ${{ secrets.GITHUB_TOKEN }}
           delete-untagged: true
           # Same age floor as attempt 2 below (documented there).
           older-than: 24 hours
           validate: true
           # Same dry-run expression as attempt 2 below (documented there).
-          dry-run: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run == true || inputs.app-token-dry-run == true) }}
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
 
       - name: Back off before retrying
         if: steps.attempt1.outcome == 'failure'
@@ -207,12 +198,11 @@ jobs:
         with:
           owner: vergil-project
           packages: ${{ matrix.package }}
-          # The App token on an App-token dry run, else the cleanup PAT when
-          # present, else GITHUB_TOKEN (see the header). On an App-token dry
-          # run the token is never empty here: a failed mint fails the leg,
-          # and the `App token is set` step fails it on an empty token, so
-          # the `||` cannot fall through to another token (issue #388).
-          token: ${{ github.event_name == 'workflow_dispatch' && inputs.app-token-dry-run == true && steps.app-token.outputs.token || secrets.GHCR_CLEANUP_TOKEN || secrets.GITHUB_TOKEN }}
+          # Identity exception: GitHub Packages refuses App installation
+          # tokens for deletes and untags, though the App can list and read
+          # packages, and GITHUB_TOKEN is the documented token for a workflow
+          # repository's own packages (see the header).
+          token: ${{ secrets.GITHUB_TOKEN }}
           delete-untagged: true
           # The publish pipeline pushes each per-arch image by digest, untagged,
           # and only tags it (through the stitched multi-arch candidate) once
@@ -223,16 +213,14 @@ jobs:
           older-than: 24 hours
           validate: true
           # Live unless a manual run asks for a preview (issue #912): only a
-          # workflow_dispatch run with "Preview only" or "App-token dry run"
-          # checked is a dry run. A scheduled run has no inputs, so the
-          # expression is false and the run deletes. Its `||` only joins two
-          # booleans, never falling through to a non-boolean value, so the
-          # Actions falsy-fall-through pitfall (issue #388) cannot apply.
+          # workflow_dispatch run with "Preview only" checked is a dry run. A
+          # scheduled run has no inputs, so the expression is false and the
+          # run deletes.
           #
           # Keep the expression on one line: a newline inside ${{ }} makes
           # GitHub reject the whole file at startup (startup_failure, issue
           # #449), and actionlint does not catch it.
-          dry-run: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run == true || inputs.app-token-dry-run == true) }}
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
 
       - name: Report persistent failure
         if: failure() && steps.attempt2.outcome == 'failure'
@@ -248,7 +236,9 @@ jobs:
     needs: cleanup
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    environment: automation
+    # Same access as `cleanup` (documented there).
+    permissions:
+      packages: write
     strategy:
       fail-fast: false
       # Rate-limit cap (issue #652): keep in step with cleanup.
@@ -296,27 +286,6 @@ jobs:
             older_than: "7 days"
             # END generated: versions (reap)
     steps:
-      # Same two App-token steps as `cleanup` (documented there).
-      - name: Generate app token
-        id: app-token
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.app-token-dry-run == true }}
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          permission-packages: write
-
-      - name: App token is set
-        id: app-token-set
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.app-token-dry-run == true }}
-        env:
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          if [ -z "${APP_TOKEN}" ]; then
-            echo "::error title=No App token::The App-token dry run minted no token; refusing to fall back to GHCR_CLEANUP_TOKEN or GITHUB_TOKEN."
-            exit 1
-          fi
-
       - name: Reap datestamp aliases past the retention window (attempt 1)
         id: attempt1
         # A failure here is retried once below after a back-off; the leg's
@@ -326,13 +295,17 @@ jobs:
         with:
           owner: vergil-project
           packages: ${{ matrix.package }}
-          token: ${{ github.event_name == 'workflow_dispatch' && inputs.app-token-dry-run == true && steps.app-token.outputs.token || secrets.GHCR_CLEANUP_TOKEN || secrets.GITHUB_TOKEN }}
+          # Identity exception: GitHub Packages refuses App installation
+          # tokens for deletes and untags, though the App can list and read
+          # packages, and GITHUB_TOKEN is the documented token for a workflow
+          # repository's own packages (see the header).
+          token: ${{ secrets.GITHUB_TOKEN }}
           # Same inputs as attempt 2 below, where each one is documented.
           older-than: ${{ matrix.older_than }}
           use-regex: true
           delete-tags: '^.+-\d{8}$'
           validate: true
-          dry-run: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run == true || inputs.app-token-dry-run == true) }}
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
 
       - name: Back off before retrying
         if: steps.attempt1.outcome == 'failure'
@@ -348,7 +321,11 @@ jobs:
         with:
           owner: vergil-project
           packages: ${{ matrix.package }}
-          token: ${{ github.event_name == 'workflow_dispatch' && inputs.app-token-dry-run == true && steps.app-token.outputs.token || secrets.GHCR_CLEANUP_TOKEN || secrets.GITHUB_TOKEN }}
+          # Identity exception: GitHub Packages refuses App installation
+          # tokens for deletes and untags, though the App can list and read
+          # packages, and GITHUB_TOKEN is the documented token for a workflow
+          # repository's own packages (see the header).
+          token: ${{ secrets.GITHUB_TOKEN }}
           # Only images older than the window are eligible; in-window aliases
           # (and every rolling tag) are left for repoint rollback.
           older-than: ${{ matrix.older_than }}
@@ -371,9 +348,9 @@ jobs:
           # this one's.
           validate: true
           # Same dry-run expression as `cleanup` (documented there): live
-          # unless a manual run checks "Preview only" or "App-token dry run".
+          # unless a manual run checks "Preview only".
           # Keep it on one line.
-          dry-run: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run == true || inputs.app-token-dry-run == true) }}
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
 
       - name: Report persistent failure
         if: failure() && steps.attempt2.outcome == 'failure'
@@ -383,9 +360,34 @@ jobs:
           echo "::error title=Package cleanup failed twice::ghcr-cleanup-action failed on both attempts for ${PACKAGE}, with a ${RETRY_BACKOFF_BASE_SECONDS}-$(( RETRY_BACKOFF_BASE_SECONDS + RETRY_BACKOFF_JITTER_SECONDS ))s back-off between them. If the attempt logs show 'Request failed with status code 429', ghcr.io is still rate limiting this token after the action's per-request retries (which honour Retry-After) and this workflow's retry: re-run the failed legs later, or lower max-parallel. If they show 'Request failed with status code 404', it is not a rate limit: a manifest was deleted while the action read it, so another deletion was working on the same package at the same time (as cleanup and reap-aliases once did, issue #911); check for an overlapping run before re-running. Any other error is not a rate limit either; read the attempt logs (issue #652)."
           exit 1
 
-  # Report package-cleanup, both its jobs as one result, to the org's
-  # operations queue (epic vergil-project/.github#1494): any failed leg makes
-  # it a failure, else any cancelled one a cancel. The ops-report action opens
+  # Checks that every leg's deletes happened (issue #1051; see the header).
+  # It deletes nothing. It runs after a failed leg too, since that leg's
+  # deletes may have failed silently as well. Its GITHUB_TOKEN reads the
+  # repository, the run's job logs, and the packages, to ask the Packages API
+  # whether a version answered "not found" is still there; nothing else.
+  verify-deletes:
+    needs: [cleanup, reap-aliases]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check that every leg's deletes happened
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE_OWNER: vergil-project
+        run: python3 docker/versions/cleanup_verify.py
+
+  # Report package-cleanup, its three jobs as one result, to the org's
+  # operations queue (epic vergil-project/.github#1494): any failed leg, or a
+  # failed delete check, makes it a failure, else any cancelled one a cancel. The ops-report action opens
   # or comments on the job's ops issue when it fails or is cancelled, and
   # records the first green run after one; it never closes an issue. It runs
   # whatever the jobs did (always()), and reports only from refs/heads/develop,
@@ -396,7 +398,7 @@ jobs:
   # layer's inputs in its env.
   # docker/versions/test_ops_reporting.py pins this layout.
   report:
-    needs: [cleanup, reap-aliases]
+    needs: [cleanup, reap-aliases, verify-deletes]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     environment: automation
@@ -416,6 +418,6 @@ jobs:
           VRG_AUTOMATION_APP: ${{ vars.VRG_AUTOMATION_APP }}
         with:
           job: package-cleanup
-          results: ${{ needs.cleanup.result }},${{ needs.reap-aliases.result }}
+          results: ${{ needs.cleanup.result }},${{ needs.reap-aliases.result }},${{ needs.verify-deletes.result }}
           app-client-id: ${{ secrets.APP_CLIENT_ID }}
           app-private-key: ${{ secrets.APP_PRIVATE_KEY }}

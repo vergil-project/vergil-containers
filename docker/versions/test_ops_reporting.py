@@ -39,7 +39,7 @@ REPORTS = [
     ("ops.yml", "report-nightly-rebuild-dev", "nightly-rebuild-dev", ["nightly-rebuild-dev"]),
     ("ops.yml", "report-nightly-rebuild-prod", "nightly-rebuild-prod", ["nightly-rebuild-prod"]),
     ("cd.yml", "report-image-publish", "image-publish", ["docker-publish"]),
-    ("package-cleanup.yml", "report", "package-cleanup", ["cleanup", "reap-aliases"]),
+    ("package-cleanup.yml", "report", "package-cleanup", ["cleanup", "reap-aliases", "verify-deletes"]),
     ("package-cache-warm.yml", "report", "package-cache-warm", ["warm"]),
 ]
 IDS = [stable for _, _, stable, _ in REPORTS]
@@ -187,226 +187,242 @@ def test_agent_audit_runs_after_the_config_job():
     assert job["permissions"] == {"contents": "read"}
 
 
-# The GHCR proof (epic vergil-project/.github#1494, Task 15, spec §5.4):
-# whether the automation App can work GHCR is unverified, so package-cleanup
-# gains a manual App-token dry run that proves it without deleting anything.
-CLEANUP_JOBS = ("cleanup", "reap-aliases")
-CLEANUP_ACTION = "dataaxiom/ghcr-cleanup-action@"
+
+
+# The container jobs' identity (epic vergil-project/.github#1494, Task 17,
+# spec §5.4; vergil-containers#990). The GHCR proof (vergil-project/.github#1516)
+# passed on the Packages API path and failed on the registry push path, so the
+# human's scope change on #990 splits the jobs: those that log in to the
+# registry keep GITHUB_TOKEN, each a recorded exception. Of the jobs that use
+# only the Packages API, the cache warm only reads and runs as the App, with
+# no fallback. The cleanup jobs delete, which GitHub Packages does not let an
+# App installation token do: run 45635208056 on the App token deleted nothing
+# (vergil-containers#1050). They use GITHUB_TOKEN alone, the documented token
+# for a workflow repository's own packages, which deleted 10,400 versions in
+# run 45056026741 (vergil-containers#1054): a recorded exception too.
 APP_TOKEN_ACTION = "actions/create-github-app-token@v3"
-APP_DRY_RUN = "github.event_name == 'workflow_dispatch' && inputs.app-token-dry-run == true"
-_EXPR_TOKEN = re.compile(r"\s*('[^']*'|&&|\|\||==|!(?!=)|\(|\)|[A-Za-z_][\w.-]*)")
-
-
-def _evaluate(expression: str, context: dict):
-    """Evaluate a GitHub Actions expression of the shapes these workflows use:
-    dotted names, quoted strings, `true`/`false`, `==`, `&&`, `||`, a `!`
-    before a name or a parenthesis, and parentheses. `&&` and `||` return an
-    operand, as in Actions, so a falsy value falls through `||`. A name
-    missing from `context` is ''."""
-    out, pos = [], 0
-    expression = expression.rstrip()
-    while pos < len(expression):
-        match = _EXPR_TOKEN.match(expression, pos)
-        assert match, f"cannot parse {expression[pos:]!r}"
-        token, pos = match.group(1), match.end()
-        if token == "&&":
-            out.append(" and ")
-        elif token == "||":
-            out.append(" or ")
-        elif token == "!":
-            out.append(" not ")
-        elif token in ("==", "(", ")") or token.startswith("'"):
-            out.append(f" {token} ")
-        elif token in ("true", "false"):
-            out.append(f" {token == 'true'} ")
-        else:
-            out.append(f" _v({token!r}) ")
-    return eval("".join(out), {"__builtins__": {}, "_v": lambda name: context.get(name, "")})
-
-
-def _cleanup_workflow() -> dict:
-    return yaml.safe_load((WORKFLOWS / "package-cleanup.yml").read_text())
-
-
-def test_cleanup_app_token_dry_run_is_dry_and_app_only(tmp_path):
-    workflow = _cleanup_workflow()
-    # PyYAML reads the bare key `on` as the boolean True.
-    on = workflow["on"] if "on" in workflow else workflow[True]
-    option = on["workflow_dispatch"]["inputs"]["app-token-dry-run"]
-    assert option["type"] == "boolean"
-    assert option["default"] is False
-
-    secrets = {"secrets.GHCR_CLEANUP_TOKEN": "pat", "secrets.GITHUB_TOKEN": "github"}
-    scheduled = {"github.event_name": "schedule", **secrets}
-    # A scheduled run never mints: the App-token steps are skipped.
-    assert _evaluate(APP_DRY_RUN, scheduled) is False
-
-    for job_id in CLEANUP_JOBS:
-        steps = workflow["jobs"][job_id]["steps"]
-        mint, check = steps[0], steps[1]
-        # Minted first, packages: write only, and never absorbed.
-        assert mint["id"] == "app-token"
-        assert mint["uses"] == APP_TOKEN_ACTION
-        assert _expr(mint["if"]) == APP_DRY_RUN
-        assert mint["with"] == {
-            "app-id": "${{ secrets.APP_CLIENT_ID }}",
-            "private-key": "${{ secrets.APP_PRIVATE_KEY }}",
-            "permission-packages": "write",
-        }
-        assert "continue-on-error" not in mint
-        # Then an empty token fails the leg, so no `||` can fall through.
-        assert check["id"] == "app-token-set"
-        assert _expr(check["if"]) == APP_DRY_RUN
-        assert check["env"] == {"APP_TOKEN": "${{ steps.app-token.outputs.token }}"}
-        assert "continue-on-error" not in check
-        for token, code in (("", 1), ("app", 0)):
-            result = subprocess.run(
-                ["bash", "-e", "-c", check["run"]],
-                env={**os.environ, "APP_TOKEN": token},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert result.returncode == code, (job_id, token, result.stdout)
-            assert ("::error title=No App token::" in result.stdout) is (code != 0)
-
-        calls = [s for s in steps if str(s.get("uses", "")).startswith(CLEANUP_ACTION)]
-        assert len(calls) == 2, job_id
-        assert all(steps.index(call) > steps.index(check) for call in calls)
-        for call in calls:
-            token, dry = _expr(call["with"]["token"]), _expr(call["with"]["dry-run"])
-            for dry_run in (False, True):
-                # App-token dry run: always a dry run, always the App token.
-                app = {
-                    "github.event_name": "workflow_dispatch",
-                    "inputs.app-token-dry-run": True,
-                    "inputs.dry_run": dry_run,
-                    "steps.app-token.outputs.token": "app",
-                    **secrets,
-                }
-                assert _evaluate(dry, app) is True, job_id
-                assert _evaluate(token, app) == "app", job_id
-                # A manual run with the input off is as before.
-                manual = {**app, "inputs.app-token-dry-run": False}
-                manual["steps.app-token.outputs.token"] = ""
-                assert _evaluate(dry, manual) is dry_run, job_id
-                assert _evaluate(token, manual) == "pat", job_id
-            # A scheduled run is unchanged: live, with the PAT, else GITHUB_TOKEN.
-            assert _evaluate(dry, scheduled) is False, job_id
-            assert _evaluate(token, scheduled) == "pat", job_id
-            no_pat = {**scheduled, "secrets.GHCR_CLEANUP_TOKEN": ""}
-            assert _evaluate(token, no_pat) == "github", job_id
-
-
-# The dev rebuild logs in to GHCR as the App (epic vergil-project/.github#1494,
-# Task 15, spec §5.4; vergil-containers#1029). The call job passes the App
-# keys by name to this repo's own publish workflow (ruling N0.16 on epic
-# vergil-project/.github#1384), whose push jobs mint the token: a call job has
-# no steps, and a minted token cannot cross jobs as an output.
+CLEANUP_ACTION = "dataaxiom/ghcr-cleanup-action@"
+APP_TOKEN = "${{ steps.app-token.outputs.token }}"
+WARM_MISS = "steps.touch.outputs.cache-matched-key == ''"
+# (workflow, job, the packages permission its App token asks for, the `if:`
+# of its App-token steps: None when every run mints one).
+APP_JOBS = [
+    ("package-cache-warm.yml", "warm", "read", WARM_MISS),
+]
+APP_IDS = [f"{w}:{j}" for w, j, _, _ in APP_JOBS]
+EXCEPTION_REASON = (
+    "GHCR rejects App installation tokens for registry pushes "
+    "(`installation not allowed to Write organization package`)"
+)
+CLEANUP_WORKFLOW = "package-cleanup.yml"
+CLEANUP_JOBS = ("cleanup", "reap-aliases")
+CLEANUP_TOKEN = "${{ secrets.GITHUB_TOKEN }}"
+CLEANUP_EXCEPTION_REASON = (
+    "GitHub Packages refuses App installation tokens for deletes and "
+    "untags, though the App can list and read packages, and GITHUB_TOKEN is "
+    "the documented token for a workflow repository's own packages"
+)
 PUBLISH = "cd-docker-publish.yml"
-PUSH_JOBS = [f"{kind}-{tier}" for tier in range(3) for kind in ("build", "publish")]
-APP_LOGIN = "inputs.app-registry-login"
-APP_KEY_MAP = {
-    "APP_CLIENT_ID": "${{ secrets.APP_CLIENT_ID }}",
-    "APP_PRIVATE_KEY": "${{ secrets.APP_PRIVATE_KEY }}",
-}
-LOGIN_ACTION = "docker/login-action@"
+# (workflow, job) of every caller of the registry-push workflow.
+REGISTRY_JOBS = [
+    ("ops.yml", "nightly-rebuild-dev"),
+    ("ops.yml", "nightly-rebuild-prod"),
+    ("cd.yml", "docker-publish"),
+]
+REGISTRY_IDS = [j for _, j in REGISTRY_JOBS]
+# The inputs main's cd-docker-publish.yml declares, as of v2.1.50 (checked
+# against origin/main when vergil-containers#990 was written). A test cannot
+# read origin/main: CI's checkout and a worktree mounted into the validation
+# container have no such ref. The prod rebuild calls main's copy, so it may
+# pass only these, and no secret; develop's copy must declare them too.
+MAIN_PUBLISH_INPUTS = {"image-prefix", "no-cache", "ref"}
 
 
-def _publish_workflow() -> dict:
-    return yaml.safe_load((WORKFLOWS / PUBLISH).read_text())
+def _comment_above(text: str, marker: str) -> list[str]:
+    """The `#` comment lines directly above the line `marker` starts, joined
+    into one line, for each occurrence of `marker` in `text`."""
+    lines = text.splitlines()
+    blocks = []
+    for index, line in enumerate(lines):
+        if line != marker:
+            continue
+        comment = []
+        for above in reversed(lines[:index]):
+            stripped = above.strip()
+            if not stripped.startswith("#"):
+                break
+            comment.insert(0, stripped.lstrip("#").strip())
+        blocks.append(" ".join(comment))
+    return blocks
 
 
-def test_nightly_rebuild_dev_uses_app_token():
-    dev = _jobs("ops.yml")["nightly-rebuild-dev"]
-    assert dev["uses"] == f"./.github/workflows/{PUBLISH}"
-    assert dev["with"]["app-registry-login"] is True
-    # Both keys by name, nothing else, and never `secrets: inherit`.
-    assert dev["secrets"] == APP_KEY_MAP
-    # Only the dev rebuild changes here: the prod rebuild and image-publish
-    # follow in Task 17, once the dev rebuild has proved the App on GHCR.
-    for job in (_jobs("ops.yml")["nightly-rebuild-prod"], _jobs("cd.yml")["docker-publish"]):
-        assert "app-registry-login" not in job["with"]
-        assert "secrets" not in job
+@pytest.mark.parametrize(("workflow", "job_id", "packages", "condition"), APP_JOBS, ids=APP_IDS)
+def test_ghcr_jobs_use_app_token(workflow, job_id, packages, condition):
+    doc = yaml.safe_load((WORKFLOWS / workflow).read_text())
+    job = doc["jobs"][job_id]
+    # The App's keys live only in the automation environment.
+    assert job["environment"] == "automation"
+    # GITHUB_TOKEN has no packages access, so it cannot stand in for the App.
+    assert doc["permissions"] == {"contents": "read"}
+    assert "permissions" not in job
 
-
-def test_app_registry_login_has_no_github_token_fallback():
-    workflow = _publish_workflow()
-    # PyYAML reads the bare key `on` as the boolean True.
-    call = (workflow["on"] if "on" in workflow else workflow[True])["workflow_call"]
-    option = call["inputs"]["app-registry-login"]
-    assert option["type"] == "boolean"
-    assert option["required"] is False
-    assert option["default"] is False
-    assert set(call["secrets"]) == set(APP_KEY_MAP)
-    assert all(secret["required"] is False for secret in call["secrets"].values())
-
-    on, off = {APP_LOGIN: True}, {APP_LOGIN: False}
-    # Every job that logs in to GHCR is a push job, and every push job does.
-    logging_in = {
-        job_id
-        for job_id, job in workflow["jobs"].items()
-        if any(str(s.get("uses", "")).startswith(LOGIN_ACTION) for s in job.get("steps", []))
+    steps = job["steps"]
+    ids = [s.get("id") for s in steps]
+    mint = steps[ids.index("app-token")]
+    check = steps[ids.index("app-token-set")]
+    assert ids.index("app-token-set") == ids.index("app-token") + 1
+    assert mint["uses"] == APP_TOKEN_ACTION
+    assert mint["with"] == {
+        "app-id": "${{ secrets.APP_CLIENT_ID }}",
+        "private-key": "${{ secrets.APP_PRIVATE_KEY }}",
+        "permission-packages": packages,
     }
-    assert logging_in == set(PUSH_JOBS)
+    for step in (mint, check):
+        # Never absorbed: a failed mint or an empty token fails the leg.
+        assert "continue-on-error" not in step
+        assert (_expr(step["if"]) if "if" in step else None) == condition
+    assert check["env"] == {"APP_TOKEN": APP_TOKEN}
+    for token, code in (("", 1), ("app", 0)):
+        result = subprocess.run(
+            ["bash", "-e", "-c", check["run"]],
+            env={**os.environ, "APP_TOKEN": token},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == code, (job_id, token, result.stdout)
+        assert ("::error title=No App token::" in result.stdout) is (code != 0)
 
-    for job_id in PUSH_JOBS:
-        job = workflow["jobs"][job_id]
-        # The automation environment, where the App keys live, only with the
-        # input on; with it off, no environment, as before.
-        assert _evaluate(_expr(job["environment"]), on) == "automation", job_id
-        assert _evaluate(_expr(job["environment"]), off) == "", job_id
+    calls = [s for s in steps if str(s.get("uses", "")).startswith(CLEANUP_ACTION)]
+    assert calls, job_id
+    for call in calls:
+        # After the check, and with the App token alone: no `||` fallback.
+        assert steps.index(call) > steps.index(check)
+        assert call["with"]["token"] == APP_TOKEN
+        # A call runs only where the token was minted.
+        if condition is not None:
+            assert _expr(call["if"]) == condition
 
-        steps = job["steps"]
-        mint = next(s for s in steps if s.get("id") == "app-token")
-        check = next(s for s in steps if s.get("id") == "app-token-set")
-        logins = [s for s in steps if str(s.get("uses", "")).startswith(LOGIN_ACTION)]
-        assert [s.get("id") for s in logins] == ["ghcr-login", "ghcr-app-login"], job_id
-        token_login, app_login = logins
 
-        # Minted first, packages: write only, and never absorbed: a missing
-        # key or a failed mint fails the job.
-        assert mint["uses"] == APP_TOKEN_ACTION
-        assert _expr(mint["if"]) == APP_LOGIN
-        assert mint["with"] == {
-            "app-id": "${{ secrets.APP_CLIENT_ID }}",
-            "private-key": "${{ secrets.APP_PRIVATE_KEY }}",
-            "permission-packages": "write",
-        }
-        # Then an empty token fails the job (the pattern of #989).
-        assert _expr(check["if"]) == APP_LOGIN
-        assert check["env"] == {"APP_TOKEN": "${{ steps.app-token.outputs.token }}"}
-        for token, code in (("", 1), ("app", 0)):
-            result = subprocess.run(
-                ["bash", "-e", "-c", check["run"]],
-                env={**os.environ, "APP_TOKEN": token},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert result.returncode == code, (job_id, token, result.stdout)
-            assert ("::error title=No App token::" in result.stdout) is (code != 0)
-        for step in (mint, check, token_login, app_login):
-            assert "continue-on-error" not in step, (job_id, step.get("id"))
-        assert steps.index(mint) < steps.index(check) < steps.index(app_login)
+@pytest.mark.parametrize("job_id", CLEANUP_JOBS)
+def test_cleanup_legs_use_only_github_token(job_id):
+    doc = yaml.safe_load((WORKFLOWS / CLEANUP_WORKFLOW).read_text())
+    job = doc["jobs"][job_id]
+    # GITHUB_TOKEN is always present, so the leg reads no environment secret
+    # and needs no token check (vergil-containers#1054).
+    assert "environment" not in job
+    # Read-only by default; the deleting jobs alone get packages: write, and
+    # nothing else, since they check out nothing.
+    assert doc["permissions"] == {"contents": "read"}
+    assert job["permissions"] == {"packages": "write"}
 
-        # The App login reads the minted token alone: there is no `||`, so
-        # nothing can fall through to GITHUB_TOKEN.
-        assert _expr(app_login["if"]) == APP_LOGIN
-        assert app_login["with"] == {
-            "registry": "ghcr.io",
-            "username": "${{ github.repository_owner }}",
-            "password": "${{ steps.app-token.outputs.token }}",
-        }
-        # The GITHUB_TOKEN login runs only with the input off: exactly one
-        # of the two runs either way.
-        assert token_login["with"]["password"] == "${{ secrets.GITHUB_TOKEN }}"
-        for context, expected in ((on, (False, True)), (off, (True, False))):
-            ran = tuple(_evaluate(_expr(s["if"]), context) for s in (token_login, app_login))
-            assert ran == expected, (job_id, context)
-        # No other step reads GITHUB_TOKEN.
-        for step in steps:
-            if step is not token_login:
-                text = yaml.safe_dump(step)
-                for read in ("secrets.GITHUB_TOKEN", "github.token"):
-                    assert read not in text, (job_id, step.get("id", step.get("name")), read)
+    steps = job["steps"]
+    # No App token: GitHub Packages refuses it for deletes.
+    assert not any(str(s.get("uses", "")).startswith(APP_TOKEN_ACTION.split("@")[0]) for s in steps)
+    assert not any("token-set" in str(s.get("id", "")) for s in steps)
+    assert "secrets.GHCR_" not in yaml.safe_dump(job)
+
+    calls = [s for s in steps if str(s.get("uses", "")).startswith(CLEANUP_ACTION)]
+    assert len(calls) == 2, job_id
+    for call in calls:
+        # GITHUB_TOKEN alone: no `||` fallback chain.
+        assert call["with"]["token"] == CLEANUP_TOKEN
+
+
+def test_package_cleanup_reads_no_other_token():
+    # The personal access token of vergil-containers#1050 never existed as a
+    # secret; no workflow names it. Spelled in two halves so that this file
+    # does not name it either.
+    retired = "GHCR_" + "CLEANUP_TOKEN"
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        assert retired not in path.read_text(), path.name
+    text = (WORKFLOWS / CLEANUP_WORKFLOW).read_text()
+    doc = yaml.safe_load(text)
+    # Every GHCR call, the delete check's listing included, uses GITHUB_TOKEN,
+    # and `report` alone reads a secret: the App's keys.
+    assert "steps.app-token" not in text
+    assert "github.token" not in text
+    secrets = {
+        job_id: set(re.findall(r"secrets\.([A-Za-z0-9_]+)", yaml.safe_dump(job)))
+        for job_id, job in doc["jobs"].items()
+    }
+    assert secrets == {
+        "cleanup": {"GITHUB_TOKEN"},
+        "reap-aliases": {"GITHUB_TOKEN"},
+        "verify-deletes": {"GITHUB_TOKEN"},
+        "report": {"APP_CLIENT_ID", "APP_PRIVATE_KEY"},
+    }
+    # The App-token dry run was the proof; it is not coming back.
+    on = doc["on"] if "on" in doc else doc[True]
+    assert set(on["workflow_dispatch"]["inputs"]) == {"dry_run"}
+    # The cache warm stays on the App (test_ghcr_jobs_use_app_token): it only
+    # reads, and test_package_cache_warm.py pins that it never deletes.
+
+
+def test_package_cleanup_is_a_recorded_identity_exception():
+    text = (WORKFLOWS / CLEANUP_WORKFLOW).read_text()
+    # Beside each of the four GHCR calls' token, with its reason.
+    comments = _comment_above(text, f"          token: {CLEANUP_TOKEN}")
+    assert len(comments) == 4
+    for comment in comments:
+        assert "Identity exception" in comment
+        assert CLEANUP_EXCEPTION_REASON in comment
+    # And in the header, with the runs that showed it: the App deleting
+    # nothing, and GITHUB_TOKEN deleting.
+    header = " ".join(
+        line.lstrip("#").strip() for line in text.split("\non:\n", 1)[0].splitlines()
+    )
+    assert "Identity exception" in header
+    assert CLEANUP_EXCEPTION_REASON in header
+    assert "45635208056" in header
+    assert "45056026741" in header
+
+
+@pytest.mark.parametrize(("workflow", "job_id"), REGISTRY_JOBS, ids=REGISTRY_IDS)
+def test_registry_jobs_keep_github_token(workflow, job_id):
+    text = (WORKFLOWS / workflow).read_text()
+    job = yaml.safe_load(text)["jobs"][job_id]
+    assert job["uses"].split("@")[0].endswith(f".github/workflows/{PUBLISH}")
+    # No App path: no secret passed, and no input beyond the publish's own.
+    assert "secrets" not in job
+    assert set(job["with"]) <= MAIN_PUBLISH_INPUTS
+    # The exception is recorded beside the job, with its reason.
+    (comment,) = _comment_above(text, f"  {job_id}:")
+    assert "Identity exception" in comment
+    assert EXCEPTION_REASON in comment
+
+
+def test_registry_publish_logs_in_with_github_token():
+    text = (WORKFLOWS / PUBLISH).read_text()
+    doc = yaml.safe_load(text)
+    assert "secrets" not in doc[True]["workflow_call"]
+    assert APP_TOKEN_ACTION.split("@")[0] not in text
+    logins = [
+        step
+        for job in doc["jobs"].values()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("docker/login-action@")
+    ]
+    # One login per push job (the YAML anchors share the build and publish
+    # steps across tiers), each with GITHUB_TOKEN.
+    assert logins
+    for login in logins:
+        assert login["with"]["password"] == "${{ secrets.GITHUB_TOKEN }}"
+    # Each login step, as written (two: the build and publish anchors),
+    # names the exception and its reason.
+    comments = _comment_above(text, "      - name: Log in to GHCR")
+    assert len(comments) == 2
+    for comment in comments:
+        assert "Identity exception" in comment
+        assert EXCEPTION_REASON in comment
+
+
+def test_prod_rebuild_passes_only_what_main_declares():
+    job = _jobs("ops.yml")["nightly-rebuild-prod"]
+    assert job["uses"] == f"vergil-project/vergil-containers/.github/workflows/{PUBLISH}@main"
+    # Passing an input or secret main's copy does not declare is a workflow
+    # error that fails every job in ops.yml.
+    assert "secrets" not in job
+    assert set(job["with"]) <= MAIN_PUBLISH_INPUTS
+    declared = yaml.safe_load((WORKFLOWS / PUBLISH).read_text())[True]["workflow_call"]
+    assert MAIN_PUBLISH_INPUTS <= set(declared["inputs"])

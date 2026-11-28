@@ -78,12 +78,16 @@ carries them because it is built `FROM` `dev-base`:
 - **`path-defaults.dockerfile`** — Sets PATH for `uv tool install`
   entry points across GitHub Actions and local contexts.
 - **`github-cli.dockerfile`** — GitHub CLI via the official apt repo.
-- **`validation-tools.dockerfile`** — Architecture-aware binary
-  installs of shellcheck, shfmt, actionlint and git-cliff.
-  Uses `TARGETARCH` (injected by Docker Buildx) to select the correct
-  binary for amd64 or arm64.
 - **`hadolint.dockerfile`** — hadolint, the Dockerfile linter, from its
   release binary.
+- **`actionlint.dockerfile`** — actionlint, the GitHub Actions workflow
+  linter, from its release tarball.
+- **`shellcheck.dockerfile`** — ShellCheck, the shell script linter, from
+  its release tarball.
+- **`shfmt.dockerfile`** — shfmt, the shell script formatter, from its
+  release binary.
+- **`git-cliff.dockerfile`** — git-cliff, the changelog generator, from its
+  release tarball.
 - **`scorecard.dockerfile`** — The OpenSSF Scorecard CLI, from its release
   tarball.
 - **`security-tools.dockerfile`** — trivy, from its release tarball.
@@ -178,26 +182,26 @@ installed. Each verified download follows a three-step pattern: download the
 artifact to a temporary location, verify it, then extract and install. The
 build fails immediately if a checksum does not match.
 
-Most are verified against a **digest pinned in source**: one SHA-256 per
+Each is verified against a **digest pinned in source**: one SHA-256 per
 architecture, an `ARG <TOOL>_SHA256_AMD64=` and `_ARM64=` line beside the
 tool's `ARG <TOOL>_VERSION=` in its own fragment. The daily upstream refresh
 writes the digests from the release's published checksums in the same run
-that moves the version, so every digest change shows in a refresh PR beside
-its version change (see
-[Tool Version Management](../operations/version-management.md)). The rest
-are verified against the checksums file the release publishes, downloaded
-at build time.
+that moves the version (for a tool whose release publishes no SHA-256, from
+the release asset itself, which the refresh downloads and hashes), so every
+digest change shows in a refresh PR beside its version change (see
+[Tool Version Management](../operations/version-management.md)). No build
+downloads a checksum file beside the artifact.
 
 | Tool | Verification | Algorithm |
 | --- | --- | --- |
-| actionlint | Release checksums file | SHA-256 |
-| git-cliff | Release per-artifact sidecar file | SHA-512 |
+| actionlint | Digest pinned in source | SHA-256 |
+| git-cliff | Digest pinned in source (computed by the refresh) | SHA-256 |
 | hadolint | Digest pinned in source | SHA-256 |
 | nfpm | Digest pinned in source | SHA-256 |
 | opentofu | Digest pinned in source | SHA-256 |
 | scorecard | Digest pinned in source | SHA-256 |
-| shellcheck | None (upstream does not publish checksums) | — |
-| shfmt | None (upstream does not publish checksums) | — |
+| shellcheck | Digest pinned in source (computed by the refresh) | SHA-256 |
+| shfmt | Digest pinned in source (computed by the refresh) | SHA-256 |
 | trivy | Digest pinned in source | SHA-256 |
 | uv | Digest pinned in source | SHA-256 |
 | yq | Digest pinned in source | SHA-256 |
@@ -205,14 +209,16 @@ at build time.
 The rust image's cargo-nextest and cargo-deny are verified against digests
 pinned in source the same way (see [Rust](../languages/rust.md)).
 
-A checksums file downloaded at build time protects against corrupted
-downloads, CDN integrity failures, and partial compromise of release
-artifacts. The published images also carry SLSA build provenance
-attestation.
+A digest pinned in source protects against corrupted downloads, CDN
+integrity failures, and a release artifact replaced after it was pinned,
+together with any checksum file beside it. The published images also carry
+SLSA build provenance attestation.
 
-Tools whose upstream projects do not publish checksums are installed
-without verification. If a project begins publishing checksums in the
-future, verification will be added at that time.
+git-cliff publishes only a SHA-512 per tarball, so the refresh checks each
+tarball against it before it pins the tarball's SHA-256. shellcheck and shfmt
+publish no checksums, so their digests are trusted on first sight: the
+refresh pins what the release serves when it moves the version. For all
+three, any later change to a pinned asset fails the build.
 
 ## Publishing
 
@@ -309,12 +315,7 @@ The `ops.yml` workflow runs every morning (UTC; the `schedule` trigger in
 `.github/workflows/ops.yml` holds the exact time) and rebuilds every image
 with the registry cache disabled (`no-cache: true`):
 
-- `nightly-rebuild-dev` rebuilds all `dev-` images from `develop`. It logs
-  in to GHCR as the org automation App, not with `GITHUB_TOKEN`: it sets
-  `cd-docker-publish.yml`'s `app-registry-login` input and passes the App's
-  keys by name, and each push job declares the `automation` environment,
-  mints a token with `packages: write` and logs in with it. A missing key or
-  a failed mint fails the job; nothing falls back to `GITHUB_TOKEN`.
+- `nightly-rebuild-dev` rebuilds all `dev-` images from `develop`.
 - `nightly-rebuild-prod` rebuilds all `prod-` images from `main`, so they
   pick up upstream fixes without moving past the released source. It calls
   `main`'s copy of `cd-docker-publish.yml` (`@main`), not `develop`'s, so the
@@ -370,6 +371,20 @@ for the scans and the evidence it uploads.
 
 The workflow authenticates with `GITHUB_TOKEN` using `packages: write`
 permission. No personal access token or additional secret is needed.
+
+This is a recorded exception to the rule that unattended jobs run as the org
+automation App (epic
+[vergil-project/.github#1494](https://github.com/vergil-project/.github/issues/1494)):
+GHCR rejects App installation tokens for registry pushes (`installation not
+allowed to Write organization package`), as the GHCR proof
+([vergil-project/.github#1516](https://github.com/vergil-project/.github/issues/1516))
+found. The CD publish and both nightly rebuilds therefore keep `GITHUB_TOKEN`.
+The cache-warm workflow, which only reads through the Packages API, runs as
+the App. The package cleanup workflow deletes packages, which GitHub Packages
+does not let an App installation token do, so it keeps `GITHUB_TOKEN` with
+`packages: write`, the documented token for a workflow repository's own
+packages: a second recorded exception (see
+[Package Hygiene](../operations/package-hygiene.md#token)).
 
 ### GHCR package access grants
 

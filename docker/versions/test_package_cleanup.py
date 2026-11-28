@@ -79,11 +79,13 @@ def test_cleanup_and_reap_never_run_at_the_same_time():
     # Issue #911: overlapping legs on one package made reap-aliases read
     # manifests cleanup was deleting, and fail with 404. reap-aliases must wait
     # for the whole cleanup job, and these must be the only two deleting jobs.
-    # The third, `report`, deletes nothing: it reports the run to the
-    # operations queue (test_ops_reporting.py pins it).
+    # `verify-deletes` checks their deletes happened (test_cleanup_verify.py)
+    # and `report` reports the run to the operations queue
+    # (test_ops_reporting.py): neither deletes anything.
     jobs = _workflow()["jobs"]
-    assert set(jobs) == {*JOBS, "report"}
-    assert not any(ACTION.match(str(s.get("uses", ""))) for s in jobs["report"]["steps"])
+    assert set(jobs) == {*JOBS, "verify-deletes", "report"}
+    for job in ("verify-deletes", "report"):
+        assert not any(ACTION.match(str(s.get("uses", ""))) for s in jobs[job]["steps"])
     assert "needs" not in jobs["cleanup"]
     assert jobs["reap-aliases"]["needs"] in ("cleanup", ["cleanup"])
 
@@ -100,11 +102,10 @@ def _on() -> dict:
     return wf["on"] if "on" in wf else wf[True]
 
 
-# Issue #912: live by default. Only a manual run that asks for a preview is a
-# dry run (either preview input: `dry_run`, or `app-token-dry-run`, which is
-# always a dry run, test_ops_reporting.py); a scheduled run, or a manual run
-# with default inputs, deletes.
-LIVE_DRY_RUN = "${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run == true || inputs.app-token-dry-run == true) }}"
+# Issue #912: live by default. Only a manual run that asks for a preview (the
+# `dry_run` input) is a dry run; a scheduled run, or a manual run with default
+# inputs, deletes.
+LIVE_DRY_RUN = "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}"
 
 
 def test_manual_run_deletes_unless_a_preview_is_asked_for():
@@ -136,8 +137,6 @@ def test_dry_run_only_for_a_manual_preview(job, step_id):
 def test_steps_are_attempt_backoff_retry_report_in_order(job):
     ids_or_names = [s.get("id", s["name"]) for s in _steps(job)]
     assert ids_or_names == [
-        "app-token",
-        "app-token-set",
         "attempt1",
         "Back off before retrying",
         "attempt2",
