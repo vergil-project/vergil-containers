@@ -59,8 +59,25 @@ def test_auto_managed_surfaced_as_own_category():
 # the bumper's, and these tests fail when a pinned tool has no entry.
 
 def test_every_pinned_tool_has_an_upstream_repo():
-    missing = sorted(set(check_pins.load_pins(DOCKER)) - set(r._GITHUB_REPOS))
+    missing = sorted(set(check_pins.load_pins(DOCKER)) - set(r._GITHUB_REPOS) - set(r._NO_UPSTREAM))
     assert missing == []
+
+
+def test_no_upstream_tools_are_pinned_and_not_also_mapped_to_a_repo():
+    # Exactly one of the two: a no-upstream entry for an unpinned tool is dead,
+    # and one that also has a repo would be resolved and compared by release.
+    assert set(r._NO_UPSTREAM) <= set(check_pins.load_pins(DOCKER))
+    assert not set(r._NO_UPSTREAM) & set(r._GITHUB_REPOS)
+    assert all(r._NO_UPSTREAM.values())
+
+
+def test_no_upstream_pin_is_skipped_silently_and_never_due(capsys):
+    assert r._build_latest(["uv-tools-python"], fetch=lambda source: 1 / 0) == {}
+    assert capsys.readouterr().err == ""
+    pins = {"uv-tools-python": {"state": "active", "constraint": "3.14",
+                                "inducing_release": "lxml 6.2.1 / Python 3.15 core (#970)",
+                                "reason": "x", "deterministic": True}}
+    assert r.due_for_reevaluation(pins, latest={"uv-tools-python": "9.9.9"}) == []
 
 
 def test_repo_map_carries_the_bumpers_map():
@@ -90,7 +107,7 @@ def test_build_latest_resolves_every_pinned_tool_as_the_bumper_does():
     assert sources.keys() >= {"https://get.nexte.st/latest/linux", "mikefarah/yq"}
     pinned = sorted(check_pins.load_pins(DOCKER))
     got = r._build_latest(pinned, fetch=lambda source: sources[source])
-    assert got == {tool: "9.9.9" for tool in pinned}
+    assert got == {tool: "9.9.9" for tool in pinned if tool not in r._NO_UPSTREAM}
 
 
 def test_exposure_report_resolves_rust_tools():

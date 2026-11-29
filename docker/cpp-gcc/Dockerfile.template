@@ -67,9 +67,10 @@ RUN conan profile detect
 
 # --- Build-time checks -------------------------------------------------------
 # base's invariants, all three of its defaults (cpp-gcc changes none), the
-# compiler, the analysis tools, and noble's cmake and cppcheck. checks.sh runs
-# from the build context and is not kept. Any failure fails the build.
+# compiler, the analysis tools, the uv tools on UV_TOOLS_PYTHON (the cpp-analysis
+# fragment's build arg), and noble's cmake and cppcheck. checks.sh runs from the
+# build context and is not kept. Any failure fails the build.
 RUN --mount=type=bind,source=checks.sh,target=/tmp/vergil-checks.sh \
-    bash /tmp/vergil-checks.sh "${GCC_VERSION}" "${CLANG_TOOLS_VERSION}"
+    bash /tmp/vergil-checks.sh "${GCC_VERSION}" "${CLANG_TOOLS_VERSION}" "${UV_TOOLS_PYTHON}"
 
 WORKDIR /workspace

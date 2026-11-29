@@ -1,6 +1,7 @@
-"""Scan Dockerfile templates + fragments for EXACT (x.y.z) version pins.
-Major-only pins (NODE_MAJOR, language matrix ARGs) are intentional matrix and
-are deliberately NOT reported."""
+"""Scan Dockerfile templates + fragments for EXACT (x.y.z) version pins, and
+for the one Python-minor pin (UV_TOOLS_PYTHON=<major>.<minor>, which the uv
+tools run on). Major-only pins (NODE_MAJOR, language matrix ARGs) are
+intentional matrix and are deliberately NOT reported."""
 from __future__ import annotations
 
 import re
@@ -19,6 +20,10 @@ class Pin:
 _PATTERNS = [
     # ARG SHELLCHECK_VERSION=0.11.0  (only x.y.z — three numeric components)
     (re.compile(r"ARG\s+([A-Z0-9_]+)_VERSION=(\d+\.\d+\.\d+)\b"), 1, 2),
+    # ARG UV_TOOLS_PYTHON=3.14  — the Python minor every uv tool install runs on
+    # (vergil-containers#1069). Specific to this one ARG: a Python minor is not
+    # an x.y.z pin, so no other ARG matches.
+    (re.compile(r"ARG\s+(UV_TOOLS_PYTHON)=(\d+\.\d+)\b"), 1, 2),
     # pip/uv:  yamllint==1.38.0 ,  uv tool install ansible-lint==26.4.0
     (re.compile(r"([a-z0-9][a-z0-9._-]+)==(\d+\.\d+\.\d+)\b"), 1, 2),
     # go install <module-path>[/vN]@vX.Y.Z — the tool is the last path segment

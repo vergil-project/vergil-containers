@@ -83,7 +83,7 @@ def due_for_reevaluation(pins: dict, latest: dict[str, str]) -> list[str]:
     inducing_release, or whose latest is unknown are never flagged."""
     out = []
     for tool, meta in pins.items():
-        if meta.get("state") != "active":
+        if meta.get("state") != "active" or tool in _NO_UPSTREAM:
             continue
         induced = meta.get("inducing_release")
         newest = latest.get(tool)
@@ -163,6 +163,16 @@ _REPORT_ONLY_REPOS = {
 }
 _GITHUB_REPOS = {**resolve_latest.TOOL_REPOS, **_REPORT_ONLY_REPOS}
 
+# Pinned entries that are not a release of one upstream project, so there is no
+# latest release to compare: tool -> why. They are never resolved, never warned
+# about, and never flagged due for re-evaluation (their inducing_release is a
+# description, not a version). test_report.py requires every pinned tool to be
+# in exactly one of _GITHUB_REPOS or this map.
+_NO_UPSTREAM = {
+    "uv-tools-python": "freed when lxml and the other C-extension dependencies "
+    "of the uv tools publish cp315 wheels, not by one upstream's release",
+}
+
 
 def _matrix(root: Path) -> dict[str, list[str]]:
     """Image matrix read from docker/versions/manifest.yml (`root` is docker/).
@@ -206,11 +216,14 @@ def _latest_from_github(tool: str, repo: str, fetch=resolve_latest._curl_locatio
 
 
 def _build_latest(tools, fetch=resolve_latest._curl_location) -> dict[str, str]:
-    """Latest x.y.z per tool in `tools` (the pinned tools). A tool with no
+    """Latest x.y.z per tool in `tools` (the pinned tools). A tool in
+    _NO_UPSTREAM is skipped silently. A tool with no
     _GITHUB_REPOS entry, or whose lookup fails, is warned about and left out,
     so the report shows it as unknown."""
     latest: dict[str, str] = {}
     for tool in tools:
+        if tool in _NO_UPSTREAM:
+            continue
         repo = _GITHUB_REPOS.get(tool)
         if not repo:
             print(f"::warning::no upstream repo known for pinned tool {tool}", file=sys.stderr)
