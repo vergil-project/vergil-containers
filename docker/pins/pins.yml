@@ -67,6 +67,13 @@ pins:
     reason: "go-test-coverage >=2.20.0 declares `go 1.27`; with GOTOOLCHAIN=local the Go 1.26 image cannot satisfy it and `go install @latest` fails the build. v2.19.0 is the last release carrying `go 1.26` (#606). Retires with Go 1.26. The earlier v2.18.3 hold for Go 1.25, and the Go 1.25-only golangci-lint hold (#569), went away when #606 retired the Go 1.25 image (follow-up vergil-project/.github#403)."
     state: active
     tracking_issue: null
+  uv-tools-python:
+    constraint: "3.14 (the newest minor with wheels for every uv tool dependency)"
+    inducing_release: "lxml 6.2.1 / Python 3.15 core (#970)"
+    deterministic: true
+    reason: "The uv tools (conan, gcovr) run on UV_TOOLS_PYTHON (common/cpp-analysis.dockerfile), not the interpreter uv finds on its own. Since #970 the core Python is a managed 3.15 that /usr/local/bin/python3 links to and uv finds on PATH, and lxml 6.2.1, which gcovr 8.8 needs, ships wheels only for cp38 to cp314, so on 3.15 it builds from source and fails for lack of the libxml2 and libxslt headers (vergil-containers#1069). The pin holds the tool environments on 3.14, the newest minor every uv tool dependency has wheels for. Retires when lxml and every other C-extension dependency of conan and gcovr publish cp315 wheels: the change that frees it removes UV_TOOLS_PYTHON and this entry together."
+    state: active
+    tracking_issue: null
 
   # --- Auto-managed mechanism pins (binary release tarballs) -------------------
   # The binary-download tools (the #418/#422 set) whose release-asset URL +
