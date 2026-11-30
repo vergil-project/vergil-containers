@@ -22,6 +22,10 @@
 #   - each release tool runs, createrepo_c, rpm, rpmkeys, rpmsign, dpkg-deb,
 #     gpg and gh --version, the tools the package index and release work run
 #     (epic vergil-project/.github#1934);
+#   - a throwaway rpm is signed by rpmsign with a throwaway GPG key (the gpg
+#     on PATH as __gpg), its signature checks with rpmkeys --checksig against
+#     a private rpm database, and createrepo_c indexes a directory holding it
+#     (vergil-containers#1078: --version alone passed while signing failed);
 #   - yq is mikefarah's Go yq and reads a value from YAML
 #     (vergil-project/vergil-containers#884);
 #   - a real semgrep scan passes through both entry points, semgrep and
@@ -179,8 +183,130 @@ core_tools_run() {
   return "${rc}"
 }
 
+# rpm_step <log> <step> <command...>: run one step of the rpm check with its
+# output in <log>. A step that fails is named, with the end of its output.
+rpm_step() {
+  local log="$1" step="$2" status=0
+  shift 2
+  "$@" >"${log}" 2>&1 || status=$?
+  [ "${status}" -eq 0 ] && return 0
+  say "rpm signing check: ${step} failed (exit ${status}); its last lines:"
+  tail -n 5 "${log}" | sed 's/^/    /' >&2
+  return 1
+}
+
+# rpm_sign_steps <work>: in the work directory, a throwaway passphrase-less GPG
+# key in its own GNUPGHOME signs a minimal .rpm with rpmsign, rpmkeys checks
+# that signature against a private rpm database, and createrepo_c indexes a
+# directory holding the rpm. Each step that fails returns 1 at once, naming it.
+rpm_sign_steps() {
+  local work="$1" gnupg top spec rpm pub db repo gpg_bin got
+  local signer="Vergil Invariant"
+  gnupg="${work}/gnupg"
+  top="${work}/top"
+  spec="${top}/SPECS/vergil-invariant.spec"
+  rpm="${top}/RPMS/noarch/vergil-invariant-1-1.noarch.rpm"
+  pub="${work}/public.asc"
+  db="${work}/rpmdb"
+  repo="${work}/repo"
+  gpg_bin="$(command -v gpg)" || {
+    say "rpm signing check: gpg is not on PATH, so rpmsign has no __gpg"
+    return 1
+  }
+  mkdir -m 700 "${gnupg}" || {
+    say "rpm signing check: could not make ${gnupg}"
+    return 1
+  }
+  mkdir -p "${top}/SPECS" "${db}" "${repo}" || {
+    say "rpm signing check: could not make the rpm, database and repository directories"
+    return 1
+  }
+  rpm_step "${work}/keygen.log" "generating the throwaway key" \
+    env GNUPGHOME="${gnupg}" gpg --batch --quiet --passphrase '' \
+    --quick-generate-key "${signer} <invariant@example.invalid>" rsa2048 sign never || return 1
+  printf '%s\n' 'Name: vergil-invariant' 'Version: 1' 'Release: 1' \
+    'Summary: throwaway package for the release tools check' 'License: MIT' \
+    'BuildArch: noarch' '%description' 'A throwaway package for the release tools check.' \
+    '%files' >"${spec}" || {
+    say "rpm signing check: could not write ${spec}"
+    return 1
+  }
+  rpm_step "${work}/rpmbuild.log" "building the throwaway .rpm" \
+    rpmbuild --quiet --define "_topdir ${top}" -bb "${spec}" || return 1
+  [ -f "${rpm}" ] || {
+    say "rpm signing check: rpmbuild wrote no ${rpm}"
+    return 1
+  }
+  # The rpm's own __gpg (Ubuntu's gpg2) may be absent: name the one on PATH.
+  rpm_step "${work}/rpmsign.log" "signing the .rpm with rpmsign" \
+    env GNUPGHOME="${gnupg}" rpmsign --define "__gpg ${gpg_bin}" \
+    --define "_gpg_name ${signer}" --addsign "${rpm}" || return 1
+  env GNUPGHOME="${gnupg}" gpg --armor --export "${signer}" >"${pub}" || {
+    say "rpm signing check: exporting the throwaway public key failed"
+    return 1
+  }
+  [ -s "${pub}" ] || {
+    say "rpm signing check: the exported public key is empty"
+    return 1
+  }
+  rpm_step "${work}/import.log" "importing the public key into the private rpm database" \
+    rpmkeys --dbpath "${db}" --import "${pub}" || return 1
+  rpm_step "${work}/checksig.log" "checking the signature with rpmkeys --checksig" \
+    rpmkeys --dbpath "${db}" --checksig "${rpm}" || return 1
+  # An unsigned rpm checks as "digests OK"; only a signature that verified says
+  # "signatures OK" too, so the exit status alone is not enough.
+  grep -F -q 'digests signatures OK' "${work}/checksig.log" || {
+    got="$(tail -n 5 "${work}/checksig.log")"
+    say "rpm signing check: rpmkeys --checksig did not report 'digests signatures OK'; its last lines:"
+    printf '%s\n' "${got}" | sed 's/^/    /' >&2
+    return 1
+  }
+  cp "${rpm}" "${repo}/" || {
+    say "rpm signing check: could not copy the signed .rpm into ${repo}"
+    return 1
+  }
+  rpm_step "${work}/createrepo.log" "indexing the directory with createrepo_c" \
+    createrepo_c --quiet "${repo}" || return 1
+  [ -f "${repo}/repodata/repomd.xml" ] || {
+    say "rpm signing check: createrepo_c wrote no ${repo}/repodata/repomd.xml"
+    return 1
+  }
+}
+
+# rpm_sign_cleanup <work>: stop the gpg-agent the throwaway key started, then
+# remove the work directory with the key material in it.
+rpm_sign_cleanup() {
+  local work="$1" rc=0
+  if [ -d "${work}/gnupg" ]; then
+    env GNUPGHOME="${work}/gnupg" gpgconf --kill all || {
+      say "rpm signing check: could not stop the gpg-agent of the throwaway key"
+      rc=1
+    }
+  fi
+  rm -rf "${work}" || {
+    say "rpm signing check: could not remove ${work}, which holds the throwaway key"
+    rc=1
+  }
+  return "${rc}"
+}
+
+# rpm_sign_verifies: the rpm signing and indexing check, run in a fresh work
+# directory that is removed on every path (rpm_sign_cleanup).
+rpm_sign_verifies() {
+  local work rc=0
+  work="$(mktemp -d)" || {
+    say "rpm signing check: mktemp -d failed, so no throwaway key was made"
+    return 1
+  }
+  rpm_sign_steps "${work}" || rc=1
+  rpm_sign_cleanup "${work}" || rc=1
+  return "${rc}"
+}
+
 # release_tools_run: each release tool runs. Every tool is tried, so one
-# failure does not hide the others; each that does not run is named.
+# failure does not hide the others; each that does not run is named. Then a
+# throwaway rpm is signed and verified, and indexed by createrepo_c: a tool
+# that runs but cannot sign (rpmsign with no gpg) fails the build.
 release_tools_run() {
   local rc=0 tool
   for tool in createrepo_c rpm rpmkeys rpmsign dpkg-deb gpg gh; do
@@ -189,6 +315,7 @@ release_tools_run() {
       rc=1
     }
   done
+  rpm_sign_verifies || rc=1
   return "${rc}"
 }
 
