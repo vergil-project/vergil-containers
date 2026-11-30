@@ -60,6 +60,7 @@ RUN apt-get update && \
 # @include common/opentofu.dockerfile
 # @include common/yq.dockerfile
 # @include common/rpm.dockerfile
+# @include common/createrepo-c.dockerfile
 # @include common/pandoc.dockerfile
 # @include common/core-tools.dockerfile
 
