@@ -19,6 +19,9 @@
 #     is all it promises, spec §5.5);
 #   - each core tool runs, mike --help, a material-themed fixture builds, and
 #     markdownlint runs;
+#   - each release tool runs, createrepo_c, rpm, rpmkeys, rpmsign, dpkg-deb,
+#     gpg and gh --version, the tools the package index and release work run
+#     (epic vergil-project/.github#1934);
 #   - yq is mikefarah's Go yq and reads a value from YAML
 #     (vergil-project/vergil-containers#884);
 #   - a real semgrep scan passes through both entry points, semgrep and
@@ -173,6 +176,19 @@ core_tools_run() {
     say "ansible-lint warns that PATH was altered: its environment is not under a uv/tools directory"
     rc=1
   fi
+  return "${rc}"
+}
+
+# release_tools_run: each release tool runs. Every tool is tried, so one
+# failure does not hide the others; each that does not run is named.
+release_tools_run() {
+  local rc=0 tool
+  for tool in createrepo_c rpm rpmkeys rpmsign dpkg-deb gpg gh; do
+    "${tool}" --version >/dev/null || {
+      say "${tool} does not run"
+      rc=1
+    }
+  done
   return "${rc}"
 }
 
@@ -353,6 +369,7 @@ check "Ubuntu 24.04" os_is_ubuntu_2404
 check "core Python is uv-managed under VERGIL_CORE_PYTHON_DIR" core_python_is_core_series
 check "/usr/local/bin/python3 imports tomllib" python3_imports_tomllib
 check "core tools run" core_tools_run
+check "release tools run" release_tools_run
 check "yq is mikefarah's and reads YAML" yq_is_mikefarahs
 check "material fixture builds" material_fixture_builds
 check "semgrep scan finds the fixture's one result" semgrep_scan_finds

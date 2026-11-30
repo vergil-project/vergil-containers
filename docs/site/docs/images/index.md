@@ -48,26 +48,27 @@ All language images include the tools below. The package toolchain images
 do not: see [Package toolchain images](#package-toolchain-images) for what
 they carry.
 
-| Tool             | Purpose                        |
-| ---------------- | ------------------------------ |
-| Node.js 22       | Runtime for markdownlint-cli   |
-| markdownlint-cli | Markdown linting               |
-| gh (GitHub CLI)  | GitHub API and workflows       |
-| shellcheck       | Shell script linting           |
-| shfmt            | Shell script formatting        |
-| actionlint       | GitHub Actions linting         |
-| git-cliff        | Changelog generation           |
-| hadolint         | Dockerfile linting             |
-| uv               | Python package manager         |
-| yamllint         | YAML linting                   |
-| yq (mikefarah)   | YAML processing                |
-| ansible-lint     | Ansible playbook/role linting  |
-| nfpm             | Build `.deb`/`.rpm` packages   |
-| rpm              | Inspect `.rpm`, `rpm.vercmp`   |
-| pandoc           | Convert Markdown to docx/HTML  |
-| git              | Repository operations          |
-| openssh-client   | SSH for git remote operations  |
-| curl             | HTTP requests                  |
+| Tool             | Purpose                                      |
+| ---------------- | -------------------------------------------- |
+| Node.js 22       | Runtime for markdownlint-cli                 |
+| markdownlint-cli | Markdown linting                             |
+| gh (GitHub CLI)  | GitHub API and workflows                     |
+| shellcheck       | Shell script linting                         |
+| shfmt            | Shell script formatting                      |
+| actionlint       | GitHub Actions linting                       |
+| git-cliff        | Changelog generation                         |
+| hadolint         | Dockerfile linting                           |
+| uv               | Python package manager                       |
+| yamllint         | YAML linting                                 |
+| yq (mikefarah)   | YAML processing                              |
+| ansible-lint     | Ansible playbook/role linting                |
+| nfpm             | Build `.deb`/`.rpm` packages                 |
+| rpm              | Inspect `.rpm`, `rpm.vercmp`                 |
+| createrepo-c     | Build dnf repository metadata (createrepo_c) |
+| pandoc           | Convert Markdown to docx/HTML                |
+| git              | Repository operations                        |
+| openssh-client   | SSH for git remote operations                |
+| curl             | HTTP requests                                |
 
 The `dev-base` image includes the full common layer plus documentation
 tooling (MkDocs Material, mike, semgrep) and OpenTofu for in-sandbox

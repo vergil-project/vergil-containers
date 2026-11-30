@@ -13,6 +13,7 @@ ROOT = frozen.LIVE_ROOT
 
 TS_ANALYSIS = "docker/common/typescript-analysis.dockerfile"
 SECURITY_TOOLS = "docker/common/security-tools.dockerfile"
+CREATEREPO_C = "docker/common/createrepo-c.dockerfile"
 
 
 def test_ts_node_includes_typescript_analysis_python_does_not():
@@ -55,6 +56,15 @@ def test_security_tools_scoped_to_base():
     assert {k for k in dm if SECURITY_TOOLS in includes.fragments_of(ROOT / "docker" / k / includes.TEMPLATE)} == {
         "base"}
     assert {k for k, v in dm.items() if SECURITY_TOOLS in v} == {"base"} | _on_base()
+
+
+def test_createrepo_c_scoped_to_base():
+    # The package index's dnf metadata tool (epic vergil-project/.github#1934):
+    # only base includes it; an image built on base reaches it through base.
+    dm = includes.dependency_map(ROOT)
+    assert {k for k in dm if CREATEREPO_C in includes.fragments_of(ROOT / "docker" / k / includes.TEMPLATE)} == {
+        "base"}
+    assert {k for k, v in dm.items() if CREATEREPO_C in v} == {"base"} | _on_base()
 
 
 def test_cpp_families_depend_on_shared_smoke_dir():
