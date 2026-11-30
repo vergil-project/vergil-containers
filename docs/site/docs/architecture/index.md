@@ -96,6 +96,8 @@ carries them because it is built `FROM` `dev-base`:
   runners carry, from its release binary.
 - **`rpm.dockerfile`** — The distro's `rpm`, the peer of `dpkg`, for
   inspecting `.rpm` packages and comparing versions (`rpm.vercmp`).
+- **`createrepo-c.dockerfile`** — The distro's `createrepo_c`, for the
+  package index's dnf metadata.
 - **`pandoc.dockerfile`** — pandoc for Markdown to `.docx`/HTML
   conversion (no TeX; PDF output is opt-in).
 

@@ -109,6 +109,41 @@ def test_go_test_coverage_is_a_documented_pin():
     assert check_pins.load_pins(DOCKER)["go-test-coverage"]["state"] == "active"
 
 
+def test_uv_tools_python_is_an_active_pin():
+    # vergil-containers#1069: the uv tools (conan, gcovr) run on the Python minor
+    # common/cpp-analysis.dockerfile names, held as a break-hold because lxml
+    # 6.2.1 has no cp315 wheel. The extractor reports it as a minor pin, and
+    # pins.yml justifies it as an active hold.
+    pins = {p.tool: p for p in extract_pins.extract(DOCKER)}
+    assert pins["uv-tools-python"].version == "3.14"
+    assert pins["uv-tools-python"].source == "common/cpp-analysis.dockerfile"
+    entry = check_pins.load_pins(DOCKER)["uv-tools-python"]
+    assert entry["state"] == "active"
+    assert entry["inducing_release"] == "lxml 6.2.1 / Python 3.15 core (#970)"
+    assert "cp315" in entry["reason"]
+
+
+def test_uv_tools_python_arg_is_the_only_minor_pin(tmp_path):
+    # The minor-pin pattern names UV_TOOLS_PYTHON and nothing else: another
+    # Python-minor ARG, a major-only UV_TOOLS_PYTHON and a minor written as an
+    # x.y.z version are not pins, and the new pattern does not catch them.
+    (tmp_path / "common").mkdir()
+    (tmp_path / "common" / "x.dockerfile").write_text(
+        "ARG UV_TOOLS_PYTHON=3.14\n"
+        "ARG OTHER_PYTHON=3.14\n"
+        "ARG NODE_MAJOR=22\n"
+        "ARG PY_VERSION=3.14.2\n"
+    )
+    found = {(p.tool, p.version) for p in extract_pins.extract(tmp_path)}
+    assert found == {("uv-tools-python", "3.14"), ("py", "3.14.2")}
+
+
+def test_uv_tools_python_major_only_is_not_a_pin(tmp_path):
+    (tmp_path / "common").mkdir()
+    (tmp_path / "common" / "x.dockerfile").write_text("ARG UV_TOOLS_PYTHON=3\n")
+    assert "uv-tools-python" not in {p.tool for p in extract_pins.extract(tmp_path)}
+
+
 def test_extractor_excludes_major_only_matrix():
     tools = {p.tool for p in extract_pins.extract(DOCKER)}
     # NODE_MAJOR=22 and language matrix are least-specific, not exact pins

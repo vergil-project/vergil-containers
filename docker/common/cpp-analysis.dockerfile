@@ -12,7 +12,8 @@
 # checks.sh of both cpp-clang and cpp-gcc assert); clang-format/clang-tidy are
 # fixed by the LLVM apt channel major (CLANG_TOOLS_VERSION); conan/gcovr float on
 # their leading edge like every other uv-installed tool — none of those is an
-# exact x.y.z pin, so this fragment carries no docker/pins/pins.yml entry.
+# exact x.y.z pin. The one pin here is the Python minor the uv tools run on
+# (UV_TOOLS_PYTHON, below), which docker/pins/pins.yml holds as uv-tools-python.
 ARG CLANG_TOOLS_VERSION=20
 
 # clang-format / clang-tidy come from the official LLVM apt channel so the
@@ -50,8 +51,25 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
 # Conan 2 (build/dependency manager) and gcovr (coverage) are Python tools; they
 # float on their leading edge via uv, landing console scripts on the default
 # PATH (see common/path-defaults.dockerfile).
-RUN uv tool install conan && \
-    uv tool install gcovr
+#
+# Their environments run on UV_TOOLS_PYTHON, never on the interpreter uv would
+# find on its own. Since #970 the core Python (3.15) is a managed interpreter
+# that /usr/local/bin/python3 links to, and uv finds it on PATH, so an install
+# without --python resolves 3.15. lxml 6.2.1, which gcovr 8.8 needs, ships
+# wheels only for cp38 to cp314: on 3.15 it builds from source and fails for
+# lack of the libxml2 and libxslt headers (vergil-project/vergil-containers#1069).
+# 3.14 is the newest minor every uv tool's dependencies have wheels for. uv
+# fetches that interpreter into /opt/vergil/uv/tools-python, set for these
+# installs alone, so the interpreter the environments run on does not depend on
+# HOME (GitHub's container jobs set HOME=/github/home). The pin retires once lxml and every
+# other C-extension dependency of conan and gcovr publish cp315 wheels; its
+# docker/pins/pins.yml entry (uv-tools-python) is the tracking record.
+ARG UV_TOOLS_PYTHON=3.14
+
+RUN UV_PYTHON_INSTALL_DIR=/opt/vergil/uv/tools-python \
+      uv tool install --no-config --python "${UV_TOOLS_PYTHON}" --managed-python conan && \
+    UV_PYTHON_INSTALL_DIR=/opt/vergil/uv/tools-python \
+      uv tool install --no-config --python "${UV_TOOLS_PYTHON}" --managed-python gcovr
 
 # CONAN_HOME fixes Conan's home to a stable, HOME-independent path so the default
 # profile baked in by each compiler image (via `conan profile detect`, issue #487)

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.1.52] - 2026-11-30
+
+### Bug fixes
+
+- run the uv tools on Python 3.14 so lxml builds from a wheel (#1069) (#1070)
+
+### Features
+
+- install createrepo-c in base for the package index's dnf metadata (#1074)
+
 ## [2.1.51] - 2026-11-28
 
 ### Bug fixes

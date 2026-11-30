@@ -9,10 +9,12 @@
 #   - clang-format-<t> and clang-tidy-<t> are LLVM <t>, and the unversioned
 #     clang-format, clang-tidy and run-clang-tidy resolve to them;
 #   - cmake and cppcheck are noble's (spike item 6: Kitware's channel is not
-#     needed).
+#     needed);
+#   - conan and gcovr, the uv tools common/cpp-analysis installs, run, each on
+#     the Python minor UV_TOOLS_PYTHON names (vergil-containers#1069).
 #
-# Usage: checks.sh <gcc-major> <clang-tools-major>   (as root, at image build,
-# with checks-invariants.sh and checks-defaults.sh at
+# Usage: checks.sh <gcc-major> <clang-tools-major> <uv-tools-python>   (as root,
+# at image build, with checks-invariants.sh and checks-defaults.sh at
 # /usr/local/lib/vergil/checks/, or in VERGIL_CHECKS_DIR)
 set -uo pipefail
 
@@ -20,12 +22,13 @@ set -uo pipefail
 CMAKE_VERSION="3.28.3"
 CPPCHECK_VERSION="2.13.0"
 
-if [ "$#" -ne 2 ] || ! [[ "$1" =~ ^[0-9]+$ ]] || ! [[ "$2" =~ ^[0-9]+$ ]]; then
-  echo "usage: $0 <gcc-major> <clang-tools-major>" >&2
+if [ "$#" -ne 3 ] || ! [[ "$1" =~ ^[0-9]+$ ]] || ! [[ "$2" =~ ^[0-9]+$ ]] || ! [[ "$3" =~ ^[0-9]+\.[0-9]+$ ]]; then
+  echo "usage: $0 <gcc-major> <clang-tools-major> <uv-tools-python> (two majors and a Python minor, such as 14 20 3.14)" >&2
   exit 2
 fi
 gcc_major="$1"
 tools_major="$2"
+uv_tools_python="$3"
 dir="${VERGIL_CHECKS_DIR:-/usr/local/lib/vergil/checks}"
 
 failed=()
@@ -147,6 +150,39 @@ cppcheck_is_noble() {
   fi
 }
 
+# uv_tool_runs <tool>: '<tool> --version' exits 0 and prints a line.
+uv_tool_runs() {
+  local tool="$1" out
+  out="$("${tool}" --version 2>&1)" || {
+    say "'${tool} --version' failed: ${out}"
+    return 1
+  }
+  if [ -z "${out}" ]; then
+    say "'${tool} --version' printed nothing"
+    return 1
+  fi
+}
+
+# uv_tool_runs_on_python <tool> <minor>: the tool's environment interpreter, the
+# one beside its entry point's real file, is Python <minor>.
+uv_tool_runs_on_python() {
+  local tool="$1" want="$2" entry real py got
+  entry="$(command -v "${tool}")" || {
+    say "${tool} is not on PATH"
+    return 1
+  }
+  real="$(readlink -f "${entry}")"
+  py="$(dirname "${real}")/python"
+  got="$("${py}" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>&1)" || {
+    say "'${py}' failed: ${got}"
+    return 1
+  }
+  if [ "${got}" != "${want}" ]; then
+    say "${tool} runs on Python ${got} (${py}), want ${want}"
+    return 1
+  fi
+}
+
 check "base's invariants" "${dir}/checks-invariants.sh"
 check "base's defaults" "${dir}/checks-defaults.sh" check_python3_is_core check_no_node check_no_pip
 check "gcc-${gcc_major} and g++-${gcc_major} are a released ${gcc_major}.x" gcc_released
@@ -155,6 +191,10 @@ check "g++ builds against libstdc++ ${gcc_major}" libstdcxx_is_major
 check "clang-format, clang-tidy and run-clang-tidy are LLVM ${tools_major}" clang_tools_major
 check "cmake ${CMAKE_VERSION}" cmake_is_noble
 check "cppcheck ${CPPCHECK_VERSION}" cppcheck_is_noble
+check "conan runs" uv_tool_runs conan
+check "gcovr runs" uv_tool_runs gcovr
+check "conan runs on Python ${uv_tools_python}" uv_tool_runs_on_python conan "${uv_tools_python}"
+check "gcovr runs on Python ${uv_tools_python}" uv_tool_runs_on_python gcovr "${uv_tools_python}"
 
 if [ "${#failed[@]}" -gt 0 ]; then
   echo "checks: ${#failed[@]} check(s) failed:" >&2
