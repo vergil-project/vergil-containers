@@ -614,3 +614,21 @@ CVE-2026-112323
 CVE-2026-118380
 CVE-2026-119079
 CVE-2026-71199
+# =============================================================================
+# git on the RHEL 9 package images, linux/arm64 (issue #1085). The UBI 9 aarch64
+# AppStream repository still serves git 2.52.0-1.el9 (git, git-core,
+# git-core-doc and perl-Git), while x86_64 serves the fixed 2.52.1-1.el9_9, so
+# the arm64 scan of dev-pkg-rhel:9 and prod-pkg-rhel:9 gates on these three
+# CVEs. This file cannot be scoped to one architecture or image, so the entries
+# also apply to amd64, which already has the fixed package.
+#
+# TEMPORARY: each entry expires on its date (trivy's `exp:` suffix) and gates
+# again from then on.
+#
+# Remove the group once the UBI 9 aarch64 repository carries the fixed git
+# (>= 2.52.1-1.el9_9) and a fresh dev-pkg-rhel:9 arm64 build scans clean
+# without it.
+# =============================================================================
+CVE-2026-105437 exp:2026-12-31
+CVE-2026-111760 exp:2026-12-31
+CVE-2026-114466 exp:2026-12-31
