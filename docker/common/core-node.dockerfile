@@ -13,9 +13,10 @@
 # path, because npm's generated bin link starts with `#!/usr/bin/env node` and
 # would pick up whatever node is on PATH, or fail where there is none.
 #
-# The bundled npm is the runtime's and is never upgraded in place (spec §5.8):
-# a finding in it is fixed by moving the core Node pin, and until a fixed
-# release exists it is a .trivyignore entry.
+# The bundled npm itself is never upgraded in place (spec §5.8): a finding in it
+# is fixed by moving the core Node pin. A fixed transitive dependency of the
+# bundled npm is overridden in place when the pinned Node's copy has a published
+# fix that no Node release of the major carries yet; cross-spawn is the case.
 ARG TARGETARCH
 ARG CORE_NODE_MAJOR
 ARG CORE_NODE_VERSION
@@ -47,6 +48,16 @@ RUN : "${CORE_NODE_MAJOR:?core-node: the CORE_NODE_MAJOR build arg is not set}" 
     rm "/tmp/${tarball}" && \
     got="$("${node_dir}/bin/node" --version)" && \
     if [ "${got}" != "v${CORE_NODE_VERSION}" ]; then echo "core-node: ${node_dir}/bin/node is ${got}, want v${CORE_NODE_VERSION}" >&2; exit 1; fi && \
+    cs_dir="${node_dir}/lib/node_modules/npm/node_modules/cross-spawn" && \
+    cs_work="$(mktemp -d)" && \
+    (cd "${cs_work}" && PATH="${node_dir}/bin:${PATH}" npm pack --silent cross-spawn@7 >/dev/null) && \
+    cs_tgz="$(ls "${cs_work}"/cross-spawn-7.*.tgz)" && \
+    rm -rf "${cs_dir}" && \
+    mkdir -p "${cs_dir}" && \
+    tar -xzf "${cs_tgz}" --strip-components=1 --no-same-owner -C "${cs_dir}" && \
+    rm -rf "${cs_work}" && \
+    "${node_dir}/bin/node" -e 'const dir = process.argv[1]; const v = require(dir + "/package.json").version; const m = /^7\.([0-9]+)\.[0-9]+$/.exec(v); if (!m || Number(m[1]) < 1) { console.error("core-node: " + dir + "/package.json is cross-spawn " + v + ", want 7.1.0 or later in 7"); process.exit(1); }' "${cs_dir}" && \
+    PATH="${node_dir}/bin:${PATH}" npm --version >/dev/null && \
     PATH="${node_dir}/bin:${PATH}" npm install -g markdownlint-cli && \
     PATH="${node_dir}/bin:${PATH}" npm cache clean --force && \
     printf '#!/bin/sh\nexec %s/bin/node %s/lib/node_modules/markdownlint-cli/markdownlint.js "$@"\n' \
