@@ -1,8 +1,8 @@
 {
-  "action": "break",
+  "action": "break-failed",
   "actor": "human on Renegade",
-  "at": "2026-12-01T22:01:37Z",
+  "at": "2026-12-01T22:07:18Z",
   "old": "{\n  \"broken_stage\": \"\",\n  \"health\": \"running\",\n  \"heartbeat_at\": \"2026-12-01T20:56:51Z\",\n  \"holder_host\": \"Renegade\",\n  \"holder_identity\": \"wphillipmoore\",\n  \"stage\": \"cd-publish\",\n  \"started_at\": \"2026-12-01T00:54:57Z\",\n  \"token\": \"8e643fd9322c5574726f87620ec07417\",\n  \"tracking_issue\": \"vergil-project/vergil-containers#1080\",\n  \"version\": \"2.1.53\",\n  \"worktree\": \"/Users/pmoore/dev/projects/vergil-project/vergil-containers/.worktrees/release-2.1.53\"\n}",
   "rearmed": [],
-  "reason": "Release 2.1.53 cannot finish cd-publish: base images fail the publish gate and the fix (#1085) must land on develop first"
+  "reason": "Release 2.1.53 cannot finish cd-publish: base images fail the publish gate and the fix (#1085) must land on develop first; the break did not land: commenting on the lock's tracking issue vergil-project/vergil-containers#1080 failed: Command 'gh issue comment 1080 --repo vergil-project/vergil-containers --body vergil: the release lock on `vergil-project/vergil-containers` (the lock held by wphillipmoore on Renegade for release 2.1.53 (stage cd-publish, health running)) is being broken by human on Renegade at 2026-12-01T22:01:37Z: Release 2.1.53 cannot finish cd-publish: base images fail the publish gate and the fix (#1085) must land on develop first. Its old contents are recorded in `refs/vergil/release-lock-history`; the lock is deleted next, then the re-arm sweep runs. The release has stopped: it does not re-take the lock.' returned non-zero exit status 1.\nstderr: Post \"https://api.github.com/graphql\": net/http: TLS handshake timeout"
 }
