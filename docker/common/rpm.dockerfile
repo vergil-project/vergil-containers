@@ -4,7 +4,9 @@
 # version ordering for real via rpm.vercmp, not only .deb ordering via dpkg;
 # without rpm those checks could only skip, hiding failures (issue #692). This
 # is for inspection and version comparison only — packages are still built by
-# nfpm (common/nfpm.dockerfile) with no rpmbuild host tooling.
+# nfpm (common/nfpm.dockerfile). This package also carries rpmbuild, which only
+# the base image's release tools check (checks-invariants.sh) runs, to build a
+# throwaway .rpm to sign and verify.
 #
 # Unpinned by design: apt rpm floats cleanly by dropping the version, so it
 # stays out of the docker/pins/ mechanism-pin set. See docker/pins/pins.yml.
