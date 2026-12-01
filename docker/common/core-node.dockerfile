@@ -50,7 +50,7 @@ RUN : "${CORE_NODE_MAJOR:?core-node: the CORE_NODE_MAJOR build arg is not set}" 
     if [ "${got}" != "v${CORE_NODE_VERSION}" ]; then echo "core-node: ${node_dir}/bin/node is ${got}, want v${CORE_NODE_VERSION}" >&2; exit 1; fi && \
     cs_dir="${node_dir}/lib/node_modules/npm/node_modules/cross-spawn" && \
     cs_work="$(mktemp -d)" && \
-    (cd "${cs_work}" && PATH="${node_dir}/bin:${PATH}" npm pack --silent cross-spawn@7 >/dev/null) && \
+    PATH="${node_dir}/bin:${PATH}" npm pack --silent --pack-destination "${cs_work}" cross-spawn@7 >/dev/null && \
     cs_tgz="$(ls "${cs_work}"/cross-spawn-7.*.tgz)" && \
     rm -rf "${cs_dir}" && \
     mkdir -p "${cs_dir}" && \
