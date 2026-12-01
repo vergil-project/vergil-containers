@@ -616,6 +616,19 @@ def test_base_source_checks_catch_them():
     assert not _UV_ENV_RE.search("ENV VERGIL_CORE_PYTHON_DIR=/opt/vergil/uv/python")
 
 
+def test_core_node_overrides_the_bundled_cross_spawn():
+    # The core Node's bundled npm carries cross-spawn below 7.1.0 until a Node
+    # release of the major does: core-node.dockerfile overrides it with the
+    # current 7.x, and checks-invariants.sh checks the result.
+    core_node = (LIVE_ROOT / "docker/common/core-node.dockerfile").read_text()
+    assert "npm pack --silent cross-spawn@7" in core_node
+    assert "npm/node_modules/cross-spawn" in core_node
+    assert core_node.index("npm pack --silent cross-spawn@7") < core_node.index("npm install -g markdownlint-cli")
+    checks = (LIVE_ROOT / "docker/base/checks-invariants.sh").read_text()
+    assert ('check "the core Node\'s bundled npm carries cross-spawn 7.1.0 or later" '
+            "bundled_npm_cross_spawn_is_current") in checks
+
+
 def test_core_fragments_are_base_only():
     # The core runtimes are base's: no language image installs them itself.
     dm = includes.dependency_map(LIVE_ROOT)
