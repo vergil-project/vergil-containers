@@ -11,6 +11,8 @@
 #   - npm and npx on PATH are that Node's;
 #   - npm's global prefix is /usr, so `npm root -g` is /usr/lib/node_modules
 #     (spec §5.3, §5.5);
+#   - the family npm's bundled cross-spawn is 7.1.0 or later and its tar is
+#     7.5.24 or later, in 7, the copies the template overrides;
 #   - markdownlint on PATH is still base's wrapper, which runs on the core Node
 #     at /opt/vergil/node/<core-major>, never on the family's;
 #   - the image's TypeScript tool, prettier, runs on the family's Node.
@@ -120,6 +122,41 @@ npm_global_prefix_is_usr() {
   return "${rc}"
 }
 
+# bundled_npm_dependency_is_current <name> <min-minor> <min-patch>: the family
+# npm's copy of <name> is 7.<min-minor>.<min-patch> or later in the 7 series, and
+# loads on the family Node (the template overrides both, a known departure from
+# spec §5.8; issue vergil-project/vergil-containers#1085).
+bundled_npm_dependency_is_current() {
+  local name="$1" min_minor="$2" min_patch="$3" dir got
+  dir="${node_dir}/lib/node_modules/npm/node_modules/${name}"
+  [ -f "${dir}/package.json" ] || {
+    say "no ${dir}/package.json"
+    return 1
+  }
+  got="$("${node_dir}/bin/node" -p "require('${dir}/package.json').version")" || {
+    say "could not read the version from ${dir}/package.json"
+    return 1
+  }
+  if ! [[ "${got}" =~ ^7\.([0-9]+)\.([0-9]+)$ ]] ||
+    [ "${BASH_REMATCH[1]}" -lt "${min_minor}" ] ||
+    { [ "${BASH_REMATCH[1]}" -eq "${min_minor}" ] && [ "${BASH_REMATCH[2]}" -lt "${min_patch}" ]; }; then
+    say "the bundled npm's ${name} is ${got}, want 7.${min_minor}.${min_patch} or later in 7"
+    return 1
+  fi
+  "${node_dir}/bin/node" -e "require('${dir}')" || {
+    say "the bundled npm's ${name} does not load"
+    return 1
+  }
+}
+
+bundled_npm_cross_spawn_is_current() {
+  bundled_npm_dependency_is_current cross-spawn 1 0
+}
+
+bundled_npm_tar_is_current() {
+  bundled_npm_dependency_is_current tar 5 24
+}
+
 markdownlint_is_the_core_wrapper() {
   local entry
   entry="$(command -v markdownlint)" || {
@@ -162,6 +199,10 @@ npm_and_npx_are_the_family_nodes
 report "$?" "npm and npx are the family Node's"
 npm_global_prefix_is_usr
 report "$?" "npm's global prefix is /usr"
+bundled_npm_cross_spawn_is_current
+report "$?" "the family npm carries cross-spawn 7.1.0 or later"
+bundled_npm_tar_is_current
+report "$?" "the family npm carries tar 7.5.24 or later"
 markdownlint_is_the_core_wrapper
 report "$?" "markdownlint is base's wrapper on the core Node"
 typescript_tools_run
