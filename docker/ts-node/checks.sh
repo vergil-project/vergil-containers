@@ -11,8 +11,9 @@
 #   - npm and npx on PATH are that Node's;
 #   - npm's global prefix is /usr, so `npm root -g` is /usr/lib/node_modules
 #     (spec §5.3, §5.5);
-#   - the family npm's bundled cross-spawn is 7.1.0 or later and its tar is
-#     7.5.24 or later, in 7, the copies the template overrides;
+#   - the family npm's bundled cross-spawn, where the npm carries one (Node 22),
+#     is 7.1.0 or later in 7, and its tar is 7.5.24 or later in 7, the copies
+#     the template overrides;
 #   - markdownlint on PATH is still base's wrapper, which runs on the core Node
 #     at /opt/vergil/node/<core-major>, never on the family's;
 #   - the image's TypeScript tool, prettier, runs on the family's Node.
@@ -149,7 +150,15 @@ bundled_npm_dependency_is_current() {
   }
 }
 
+# bundled_npm_cross_spawn_is_current: the family npm carries no cross-spawn on
+# Node 24 and 26, so there is nothing to check there; where it carries one, the
+# copy must be current (bundled_npm_dependency_is_current).
 bundled_npm_cross_spawn_is_current() {
+  local dir="${node_dir}/lib/node_modules/npm/node_modules/cross-spawn"
+  if [ ! -e "${dir}" ]; then
+    say "the bundled npm has no cross-spawn, so there is nothing to check"
+    return 0
+  fi
   bundled_npm_dependency_is_current cross-spawn 1 0
 }
 

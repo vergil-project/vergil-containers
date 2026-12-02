@@ -643,6 +643,7 @@ def test_ts_node_overrides_the_family_npm_dependencies():
     assert "cross-spawn@7" in template and "tar@7" in template
     assert "npm/node_modules/cross-spawn" in template and "npm/node_modules/tar" in template
     assert "spec §5.8" in template and "KNOWN DEPARTURE" in template
+    assert 'if [ -d "${cs_dir}" ]' in template
     checks = (LIVE_ROOT / "docker/ts-node/checks.sh").read_text()
     assert 'report "$?" "the family npm carries cross-spawn 7.1.0 or later"' in checks
     assert 'report "$?" "the family npm carries tar 7.5.24 or later"' in checks
