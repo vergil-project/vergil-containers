@@ -36,8 +36,11 @@ ENV VERGIL_CORE_PYTHON=${CORE_PYTHON} \
     VERGIL_CORE_PYTHON_DIR=/opt/vergil/uv/python \
     VERGIL_CORE_NODE_MAJOR=${CORE_NODE_MAJOR}
 
-# Build-time only: apt never prompts. An ARG, so it is not set in the image.
-ARG DEBIAN_FRONTEND=noninteractive
+# apt never prompts: a debconf question (tzdata, keyboard-configuration) would
+# hang a build with no tty. Set in the image, not as an ARG, so it persists
+# here and in the language images built on base, and an ad-hoc apt-get install
+# never prompts either (vergil-project/vergil-containers#1060).
+ENV DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC
 
 # --- System packages ---------------------------------------------------------
 RUN apt-get update && \

@@ -43,6 +43,19 @@ RUN apt-get update && \
 # a finding in it is fixed by moving this major's pin, and until a fixed release
 # exists it is a .trivyignore entry. markdownlint stays base's wrapper on the
 # core Node.
+#
+# KNOWN DEPARTURE FROM SPEC §5.8 (issue vergil-project/vergil-containers#1085):
+# two of the bundled npm's transitive dependencies, cross-spawn and tar, are
+# overridden in place below, as the core Node's are in
+# common/core-node.dockerfile, because the pinned Node releases carry copies
+# with published fixes that no release of the major has picked up yet. tar is
+# overridden on every family Node. cross-spawn is overridden only where the
+# bundled npm carries it (Node 22): on Node 26 and 24 the npm does not bundle
+# cross-spawn, so there is no copy to replace and the override is skipped. The
+# npm itself is not upgraded. Findings fixed only in tar 8 stay in .trivyignore
+# (a dated group). Follow-up: remove both overrides and that group once npm
+# bundles fixed versions, and square this with spec §5.8 (see the follow-up task
+# filed under #1085).
 ARG TARGETARCH
 ARG NODE_MAJOR=26
 ARG TOOLCHAIN_VERSION
@@ -75,7 +88,26 @@ RUN : "${NODE_MAJOR:?ts-node: the NODE_MAJOR build arg is not set}" && \
     got="$(node --version)" && \
     if [ "${got}" != "v${TOOLCHAIN_VERSION}" ]; then echo "ts-node: node is ${got}, want v${TOOLCHAIN_VERSION}" >&2; exit 1; fi && \
     got="$(npm root -g)" && \
-    if [ "${got}" != /usr/lib/node_modules ]; then echo "ts-node: npm root -g is ${got}, want /usr/lib/node_modules" >&2; exit 1; fi
+    if [ "${got}" != /usr/lib/node_modules ]; then echo "ts-node: npm root -g is ${got}, want /usr/lib/node_modules" >&2; exit 1; fi && \
+    cs_dir="${node_dir}/lib/node_modules/npm/node_modules/cross-spawn" && \
+    if [ -d "${cs_dir}" ]; then \
+      cs_work="$(mktemp -d)" && \
+      npm pack --silent --pack-destination "${cs_work}" cross-spawn@7 >/dev/null && \
+      cs_tgz="$(ls "${cs_work}"/cross-spawn-7.*.tgz)" && \
+      rm -rf "${cs_dir}" && \
+      mkdir -p "${cs_dir}" && \
+      tar -xzf "${cs_tgz}" --strip-components=1 --no-same-owner -C "${cs_dir}" && \
+      rm -rf "${cs_work}"; \
+    fi && \
+    tar_dir="${node_dir}/lib/node_modules/npm/node_modules/tar" && \
+    tar_work="$(mktemp -d)" && \
+    npm pack --silent --pack-destination "${tar_work}" tar@7 >/dev/null && \
+    tar_tgz="$(ls "${tar_work}"/tar-7.*.tgz)" && \
+    rm -rf "${tar_dir}" && \
+    mkdir -p "${tar_dir}" && \
+    tar -xzf "${tar_tgz}" --strip-components=1 --no-same-owner -C "${tar_dir}" && \
+    rm -rf "${tar_work}" && \
+    npm --version >/dev/null
 
 # @include common/typescript-analysis.dockerfile
 

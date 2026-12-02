@@ -587,6 +587,18 @@ def test_base_template_shape():
         assert (template.parent / script).stat().st_mode & 0o111, f"{script} is not executable"
 
 
+def test_base_sets_noninteractive_apt_env():
+    # vergil-containers#1060: apt never prompts, in the build and in ad-hoc
+    # calls, so the variables persist in the image as ENV, not as a build ARG,
+    # and checks-invariants.sh asserts them.
+    template = LIVE_ROOT / "docker" / g.BASE_KEY / "Dockerfile.template"
+    code = _code_lines(template)
+    assert "ENV DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC" in code
+    assert not any(re.match(r"^ARG DEBIAN_FRONTEND\b", line) for line in code)
+    checks = (template.parent / "checks-invariants.sh").read_text()
+    assert 'check "DEBIAN_FRONTEND and TZ set in ENV" apt_env_noninteractive' in checks
+
+
 _VERGIL_APT_RE = re.compile(r"vergil-project\.github\.io|vergil-python|vergil-archive-keyring|vergil\.sources")
 # An ENV instruction, its continuation lines included, setting any UV_* name.
 _UV_ENV_RE = re.compile(r"^\s*ENV\b(?:[^\n]*\\\n)*[^\n]*\bUV_[A-Z_]+=", re.MULTILINE)
@@ -614,6 +626,45 @@ def test_base_source_checks_catch_them():
     assert _UV_ENV_RE.search("ENV UV_PYTHON_INSTALL_DIR=/opt/vergil/uv/python")
     assert _UV_ENV_RE.search("ENV VERGIL_CORE_PYTHON=3.15 \\\n    UV_TOOL_DIR=/x")
     assert not _UV_ENV_RE.search("ENV VERGIL_CORE_PYTHON_DIR=/opt/vergil/uv/python")
+
+
+def test_core_node_overrides_the_bundled_cross_spawn():
+    # The core Node's bundled npm carries cross-spawn below 7.1.0 until a Node
+    # release of the major does: core-node.dockerfile overrides it with the
+    # current 7.x, and checks-invariants.sh checks the result.
+    core_node = (LIVE_ROOT / "docker/common/core-node.dockerfile").read_text()
+    assert "npm pack --silent --pack-destination" in core_node and "cross-spawn@7" in core_node
+    assert "npm/node_modules/cross-spawn" in core_node
+    assert core_node.index("cross-spawn@7") < core_node.index("npm install -g markdownlint-cli")
+    checks = (LIVE_ROOT / "docker/base/checks-invariants.sh").read_text()
+    assert ('check "the core Node\'s bundled npm carries cross-spawn 7.1.0 or later" '
+            "bundled_npm_cross_spawn_is_current") in checks
+
+
+def test_core_node_overrides_the_bundled_tar():
+    core_node = (LIVE_ROOT / "docker/common/core-node.dockerfile").read_text()
+    assert "tar@7" in core_node and "npm/node_modules/tar" in core_node
+    assert core_node.index("tar@7") < core_node.index("npm install -g markdownlint-cli")
+    checks = (LIVE_ROOT / "docker/base/checks-invariants.sh").read_text()
+    assert ('check "the core Node\'s bundled npm carries tar 7.5.24 or later" '
+            "bundled_npm_tar_is_current") in checks
+
+
+def test_ts_node_overrides_the_family_npm_dependencies():
+    template = (LIVE_ROOT / "docker/ts-node/Dockerfile.template").read_text()
+    assert "cross-spawn@7" in template and "tar@7" in template
+    assert "npm/node_modules/cross-spawn" in template and "npm/node_modules/tar" in template
+    assert "spec §5.8" in template and "KNOWN DEPARTURE" in template
+    assert 'if [ -d "${cs_dir}" ]' in template
+    checks = (LIVE_ROOT / "docker/ts-node/checks.sh").read_text()
+    assert 'report "$?" "the family npm carries cross-spawn 7.1.0 or later"' in checks
+    assert 'report "$?" "the family npm carries tar 7.5.24 or later"' in checks
+
+
+def test_tar_8_only_findings_are_a_dated_ignore_group():
+    ignore = (LIVE_ROOT / ".trivyignore").read_text().splitlines()
+    group = [line for line in ignore if re.fullmatch(r"CVE-2026-1402\d\d exp:2026-12-31", line)]
+    assert len(group) == 16
 
 
 def test_core_fragments_are_base_only():

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.1.54] - 2026-12-02
+
+### Bug fixes
+
+- unblock the base image publish gate (#1087)
+
+### Build
+
+- set DEBIAN_FRONTEND and TZ in the base image environment (#1068)
+
 ## [2.1.53] - 2026-12-01
 
 ### Features
