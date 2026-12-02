@@ -1,7 +1,7 @@
 {
   "action": "break",
   "actor": "human on Renegade",
-  "at": "2026-12-01T22:14:49Z",
+  "at": "2026-12-02T12:22:22Z",
   "old": "{\n  \"broken_stage\": \"\",\n  \"health\": \"running\",\n  \"heartbeat_at\": \"2026-12-01T20:56:51Z\",\n  \"holder_host\": \"Renegade\",\n  \"holder_identity\": \"wphillipmoore\",\n  \"stage\": \"cd-publish\",\n  \"started_at\": \"2026-12-01T00:54:57Z\",\n  \"token\": \"8e643fd9322c5574726f87620ec07417\",\n  \"tracking_issue\": \"vergil-project/vergil-containers#1080\",\n  \"version\": \"2.1.53\",\n  \"worktree\": \"/Users/pmoore/dev/projects/vergil-project/vergil-containers/.worktrees/release-2.1.53\"\n}",
   "rearmed": [],
   "reason": "Release 2.1.53 cannot finish cd-publish: base images fail the publish gate and the fix (#1085) must land on develop first"
