@@ -1,8 +1,8 @@
 {
-  "action": "retake",
-  "actor": "wphillipmoore on Renegade (vrg-release --resume)",
-  "at": "2026-12-02T15:24:32Z",
-  "old": "",
+  "action": "takeover",
+  "actor": "wphillipmoore on Renegade (vrg-release --supersede 2.1.53)",
+  "at": "2026-12-02T15:39:44Z",
+  "old": "{\n  \"broken_stage\": \"cd-publish\",\n  \"health\": \"broken\",\n  \"heartbeat_at\": \"2026-12-02T15:38:08Z\",\n  \"holder_host\": \"Renegade\",\n  \"holder_identity\": \"wphillipmoore\",\n  \"stage\": \"install\",\n  \"started_at\": \"2026-12-02T15:24:29Z\",\n  \"token\": \"ec115e67fac4afc039f8eb458a1ddba9\",\n  \"tracking_issue\": \"vergil-project/vergil-containers#1080\",\n  \"version\": \"2.1.53\",\n  \"worktree\": \"\"\n}",
   "rearmed": [],
-  "reason": "release 2.1.53 (vergil-project/vergil-containers#1080) resumed at cd-publish, and no release lock was held"
+  "reason": "superseded by release 2.1.54"
 }
