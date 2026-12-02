@@ -36,6 +36,9 @@
 #     interpreter is under VERGIL_CORE_PYTHON_DIR (for a wrapped entry point,
 #     the one it execs), and the markdownlint wrapper names
 #     /opt/vergil/node/<core-major>/bin/node;
+#   - the core Node's bundled npm carries cross-spawn 7.1.0 or later in 7, the
+#     copy core-node.dockerfile overrides, and tar 7.5.24 or later in 7, the
+#     copy it overrides too;
 #   - no vergil apt source, signing key or package is present, so no image
 #     build reads the vergil package repository (spec §4.4), and apt-get
 #     update passes.
@@ -454,6 +457,50 @@ markdownlint_on_core_node() {
   esac
 }
 
+# bundled_npm_cross_spawn_is_current: the cross-spawn the core Node's bundled npm
+# carries is 7.1.0 or later in the 7 series (core-node.dockerfile overrides it).
+bundled_npm_cross_spawn_is_current() {
+  local pkg got
+  pkg="/opt/vergil/node/${core_node_major}/lib/node_modules/npm/node_modules/cross-spawn/package.json"
+  [ -f "${pkg}" ] || {
+    say "no ${pkg}"
+    return 1
+  }
+  got="$("${core_node_bin}" -p "require('${pkg}').version")" || {
+    say "could not read the version from ${pkg}"
+    return 1
+  }
+  [[ "${got}" =~ ^7\.([0-9]+)\.[0-9]+$ ]] && [ "${BASH_REMATCH[1]}" -ge 1 ] || {
+    say "the bundled npm's cross-spawn is ${got}, want 7.1.0 or later in 7"
+    return 1
+  }
+}
+
+# bundled_npm_tar_is_current: the tar the core Node's bundled npm carries is
+# 7.5.24 or later in the 7 series (core-node.dockerfile overrides it), and loads.
+bundled_npm_tar_is_current() {
+  local dir got
+  dir="/opt/vergil/node/${core_node_major}/lib/node_modules/npm/node_modules/tar"
+  [ -f "${dir}/package.json" ] || {
+    say "no ${dir}/package.json"
+    return 1
+  }
+  got="$("${core_node_bin}" -p "require('${dir}/package.json').version")" || {
+    say "could not read the version from ${dir}/package.json"
+    return 1
+  }
+  if ! [[ "${got}" =~ ^7\.([0-9]+)\.([0-9]+)$ ]] ||
+    [ "${BASH_REMATCH[1]}" -lt 5 ] ||
+    { [ "${BASH_REMATCH[1]}" -eq 5 ] && [ "${BASH_REMATCH[2]}" -lt 24 ]; }; then
+    say "the bundled npm's tar is ${got}, want 7.5.24 or later in 7"
+    return 1
+  fi
+  "${core_node_bin}" -e "require('${dir}')" || {
+    say "the bundled npm's tar does not load"
+    return 1
+  }
+}
+
 # no_vergil_apt: no vergil apt source, signing key or package: no file named
 # vergil* among the apt sources and keyrings, no apt source naming the vergil
 # package repository, and no vergil-* package installed.
@@ -502,6 +549,8 @@ check "material fixture builds" material_fixture_builds
 check "semgrep scan finds the fixture's one result" semgrep_scan_finds
 check "uv tools run on the core Python" uv_tools_on_core_python
 check "markdownlint runs on the core Node" markdownlint_on_core_node
+check "the core Node's bundled npm carries cross-spawn 7.1.0 or later" bundled_npm_cross_spawn_is_current
+check "the core Node's bundled npm carries tar 7.5.24 or later" bundled_npm_tar_is_current
 check "no vergil apt source, keyring or package" no_vergil_apt
 check "apt-get update passes" apt_update_passes
 

@@ -616,6 +616,45 @@ def test_base_source_checks_catch_them():
     assert not _UV_ENV_RE.search("ENV VERGIL_CORE_PYTHON_DIR=/opt/vergil/uv/python")
 
 
+def test_core_node_overrides_the_bundled_cross_spawn():
+    # The core Node's bundled npm carries cross-spawn below 7.1.0 until a Node
+    # release of the major does: core-node.dockerfile overrides it with the
+    # current 7.x, and checks-invariants.sh checks the result.
+    core_node = (LIVE_ROOT / "docker/common/core-node.dockerfile").read_text()
+    assert "npm pack --silent --pack-destination" in core_node and "cross-spawn@7" in core_node
+    assert "npm/node_modules/cross-spawn" in core_node
+    assert core_node.index("cross-spawn@7") < core_node.index("npm install -g markdownlint-cli")
+    checks = (LIVE_ROOT / "docker/base/checks-invariants.sh").read_text()
+    assert ('check "the core Node\'s bundled npm carries cross-spawn 7.1.0 or later" '
+            "bundled_npm_cross_spawn_is_current") in checks
+
+
+def test_core_node_overrides_the_bundled_tar():
+    core_node = (LIVE_ROOT / "docker/common/core-node.dockerfile").read_text()
+    assert "tar@7" in core_node and "npm/node_modules/tar" in core_node
+    assert core_node.index("tar@7") < core_node.index("npm install -g markdownlint-cli")
+    checks = (LIVE_ROOT / "docker/base/checks-invariants.sh").read_text()
+    assert ('check "the core Node\'s bundled npm carries tar 7.5.24 or later" '
+            "bundled_npm_tar_is_current") in checks
+
+
+def test_ts_node_overrides_the_family_npm_dependencies():
+    template = (LIVE_ROOT / "docker/ts-node/Dockerfile.template").read_text()
+    assert "cross-spawn@7" in template and "tar@7" in template
+    assert "npm/node_modules/cross-spawn" in template and "npm/node_modules/tar" in template
+    assert "spec §5.8" in template and "KNOWN DEPARTURE" in template
+    assert 'if [ -d "${cs_dir}" ]' in template
+    checks = (LIVE_ROOT / "docker/ts-node/checks.sh").read_text()
+    assert 'report "$?" "the family npm carries cross-spawn 7.1.0 or later"' in checks
+    assert 'report "$?" "the family npm carries tar 7.5.24 or later"' in checks
+
+
+def test_tar_8_only_findings_are_a_dated_ignore_group():
+    ignore = (LIVE_ROOT / ".trivyignore").read_text().splitlines()
+    group = [line for line in ignore if re.fullmatch(r"CVE-2026-1402\d\d exp:2026-12-31", line)]
+    assert len(group) == 16
+
+
 def test_core_fragments_are_base_only():
     # The core runtimes are base's: no language image installs them itself.
     dm = includes.dependency_map(LIVE_ROOT)
