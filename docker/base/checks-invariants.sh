@@ -11,6 +11,8 @@
 #
 # The checks:
 #   - no package toolchain marker; /etc/os-release is Ubuntu 24.04;
+#   - DEBIAN_FRONTEND=noninteractive and TZ=Etc/UTC are in the environment, so
+#     no apt call prompts (vergil-project/vergil-containers#1060);
 #   - the core Python is a uv-managed, released Python of the core series
 #     under VERGIL_CORE_PYTHON_DIR, found as the vergil-tooling installs find
 #     it (--managed-python, that directory as UV_PYTHON_INSTALL_DIR, downloads
@@ -86,6 +88,21 @@ core_env_set() {
   }
   [[ "${core_node_major}" =~ ^[0-9]+$ ]] || {
     say "VERGIL_CORE_NODE_MAJOR is '${core_node_major}', want a major such as 22"
+    rc=1
+  }
+  return "${rc}"
+}
+
+# apt_env_noninteractive: DEBIAN_FRONTEND and TZ are persisted in the
+# environment, so no apt call prompts (vergil-containers#1060).
+apt_env_noninteractive() {
+  local rc=0
+  [ "${DEBIAN_FRONTEND:-}" = noninteractive ] || {
+    say "DEBIAN_FRONTEND is '${DEBIAN_FRONTEND:-}', want noninteractive"
+    rc=1
+  }
+  [ "${TZ:-}" = Etc/UTC ] || {
+    say "TZ is '${TZ:-}', want Etc/UTC"
     rc=1
   }
   return "${rc}"
@@ -538,6 +555,7 @@ apt_update_passes() {
 }
 
 check "core series set in ENV" core_env_set
+check "DEBIAN_FRONTEND and TZ set in ENV" apt_env_noninteractive
 check "no package toolchain marker" no_package_toolchain_marker
 check "Ubuntu 24.04" os_is_ubuntu_2404
 check "core Python is uv-managed under VERGIL_CORE_PYTHON_DIR" core_python_is_core_series
