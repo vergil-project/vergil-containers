@@ -526,6 +526,10 @@ def test_pkg_os_upgrade_reruns_on_a_new_upgrade_date():
         end = next(i for i, line in enumerate(run) if not line.endswith("\\"))
         step = "\n".join(run[:end + 1])
         assert 'case "${UPGRADE_DATE:-}" in' in step, key
+        # vergil-containers#1086: the case accepts the UTC date and the publish
+        # run's UTC timestamp, and nothing else.
+        assert ("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|"
+                "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z)") in step, key
         assert "exit 1" in step, key
         assert _UPGRADE_RE.search(step), key
         assert not _UPGRADE_RE.search("\n".join(lines[:declared[0]])), key
