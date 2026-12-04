@@ -664,7 +664,7 @@ def test_ts_node_overrides_the_family_npm_dependencies():
 def test_tar_8_only_findings_are_a_dated_ignore_group():
     ignore = (LIVE_ROOT / ".trivyignore").read_text().splitlines()
     group = [line for line in ignore if re.fullmatch(r"CVE-2026-1402\d\d exp:2026-12-31", line)]
-    assert len(group) == 16
+    assert len(group) == 18
 
 
 def test_core_fragments_are_base_only():

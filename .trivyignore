@@ -636,7 +636,7 @@ CVE-2026-114466 exp:2026-12-31
 # =============================================================================
 # node-tar in the bundled npm of the core Node and the ts-node family Node
 # (issue #1085). Both overrides raise tar to the newest 7.x, the last series
-# npm bundles, and these 16 findings are fixed only in tar 8 (8.0.0, and 8.0.2
+# npm bundles, and these 18 findings are fixed only in tar 8 (8.0.0, and 8.0.2
 # for CVE-2026-140240). npm does not bundle tar 8 yet, and tar 8 is deliberately
 # not forced into npm.
 #
@@ -647,6 +647,8 @@ CVE-2026-114466 exp:2026-12-31
 # docker/common/core-node.dockerfile and docker/ts-node/Dockerfile.template,
 # once npm bundles tar 8 or later.
 # =============================================================================
+CVE-2026-140230 exp:2026-12-31
+CVE-2026-140231 exp:2026-12-31
 CVE-2026-140234 exp:2026-12-31
 CVE-2026-140235 exp:2026-12-31
 CVE-2026-140236 exp:2026-12-31
