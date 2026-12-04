@@ -55,3 +55,7 @@ This builds all images and tags them as `dev-<language>:<version>`.
 - [Images](images/index.md) — per-language tooling and versions
 - [Architecture](architecture/index.md) — build strategy, templating,
   and common layer design
+- [Languages](languages/lifecycle.md) — version lifecycle and per-language
+  notes
+- [Operations](operations/repository-standards.md) — repository standards,
+  version management, and image operations
