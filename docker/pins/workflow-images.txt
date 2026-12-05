@@ -13,4 +13,4 @@
 # registry (distribution/distribution): the job-local registry service of PR
 # CI's image build (.github/workflows/ci-images.yml), plain HTTP on the
 # runner's localhost:5000 with no auth, on the image's default configuration.
-REGISTRY_VERSION=3.1.2
+REGISTRY_VERSION=3.1.3
