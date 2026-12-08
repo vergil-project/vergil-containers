@@ -3754,6 +3754,8 @@ carries them because it is built <code>FROM</code> <code>dev-base</code>:</p>
 <li><strong><code>opentofu.dockerfile</code></strong> — OpenTofu, from its release tarball.</li>
 <li><strong><code>yq.dockerfile</code></strong> — mikefarah's Go yq, the one the GitHub-hosted
   runners carry, from its release binary.</li>
+<li><strong><code>d2.dockerfile</code></strong> — D2, the diagram renderer, from its release archive.
+  Its version is a deliberate hold: the daily refresh never bumps it.</li>
 <li><strong><code>rpm.dockerfile</code></strong> — The distro's <code>rpm</code>, the peer of <code>dpkg</code>, for
   inspecting <code>.rpm</code> packages and comparing versions (<code>rpm.vercmp</code>).</li>
 <li><strong><code>createrepo-c.dockerfile</code></strong> — The distro's <code>createrepo_c</code>, for the
@@ -3851,6 +3853,11 @@ downloads a checksum file beside the artifact.</p>
 <tbody>
 <tr>
 <td>actionlint</td>
+<td>Digest pinned in source</td>
+<td>SHA-256</td>
+</tr>
+<tr>
+<td>d2</td>
 <td>Digest pinned in source</td>
 <td>SHA-256</td>
 </tr>
