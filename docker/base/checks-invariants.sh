@@ -30,6 +30,8 @@
 #     (vergil-containers#1078: --version alone passed while signing failed);
 #   - yq is mikefarah's Go yq and reads a value from YAML
 #     (vergil-project/vergil-containers#884);
+#   - d2 is the pinned 0.10.1 and renders 'a -> b' from stdin to an elk SVG
+#     on stdout, starting with '<?xml' (epic vergil-project/.github#2053);
 #   - a real semgrep scan passes through both entry points, semgrep and
 #     pysemgrep: one inline rule against one file, exit 0 and one finding
 #     (vergil-project/vergil-containers#825: `semgrep --version` passed while
@@ -365,6 +367,34 @@ yq_is_mikefarahs() {
   }
 }
 
+# d2_runs: d2 is the pinned 0.10.1 (docker/common/d2.dockerfile), and renders a
+# one-line source from stdin to an SVG on stdout with its elk layout, the
+# layout the fleet's diagrams use (epic vergil-project/.github#2053, spec
+# §7.3). Its render is trusted, not tested beyond the SVG header: this check
+# proves the binary runs and the stdin-to-stdout path works.
+d2_runs() {
+  local got svg
+  got="$(d2 --version)" || {
+    say "'d2 --version' failed"
+    return 1
+  }
+  [ "${got}" = v0.10.1 ] || {
+    say "'d2 --version' is '${got}', want v0.10.1"
+    return 1
+  }
+  svg="$(printf 'a -> b\n' | d2 --layout elk - -)" || {
+    say "d2 could not render 'a -> b' from stdin to stdout with --layout elk"
+    return 1
+  }
+  case "${svg}" in
+    '<?xml'*) ;;
+    *)
+      say "d2's render does not start with '<?xml'"
+      return 1
+      ;;
+  esac
+}
+
 material_fixture_builds() {
   local dir rc=0
   dir="$(mktemp -d)" || return 1
@@ -563,6 +593,7 @@ check "/usr/local/bin/python3 imports tomllib" python3_imports_tomllib
 check "core tools run" core_tools_run
 check "release tools run" release_tools_run
 check "yq is mikefarah's and reads YAML" yq_is_mikefarahs
+check "d2 is 0.10.1 and renders stdin to an elk SVG" d2_runs
 check "material fixture builds" material_fixture_builds
 check "semgrep scan finds the fixture's one result" semgrep_scan_finds
 check "uv tools run on the core Python" uv_tools_on_core_python

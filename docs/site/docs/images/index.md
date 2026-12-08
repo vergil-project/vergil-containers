@@ -61,6 +61,7 @@ they carry.
 | uv               | Python package manager                       |
 | yamllint         | YAML linting                                 |
 | yq (mikefarah)   | YAML processing                              |
+| d2               | Render D2 diagrams to SVG (held version)     |
 | ansible-lint     | Ansible playbook/role linting                |
 | nfpm             | Build `.deb`/`.rpm` packages                 |
 | rpm              | Inspect `.rpm`, `rpm.vercmp`                 |
