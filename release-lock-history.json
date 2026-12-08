@@ -1,8 +1,8 @@
 {
-  "action": "break",
-  "actor": "human on Renegade",
-  "at": "2026-12-08T16:36:35Z",
-  "old": "{\n  \"broken_stage\": \"merge-release\",\n  \"health\": \"broken\",\n  \"heartbeat_at\": \"2026-12-08T14:01:25Z\",\n  \"holder_host\": \"Renegade\",\n  \"holder_identity\": \"wphillipmoore\",\n  \"stage\": \"merge-release\",\n  \"started_at\": \"2026-12-08T13:32:10Z\",\n  \"token\": \"34ea1e5fa5854f0b9e84b9bce5d72e66\",\n  \"tracking_issue\": \"vergil-project/vergil-containers#1113\",\n  \"version\": \"2.1.55\",\n  \"worktree\": \"/Users/pmoore/dev/projects/vergil-project/vergil-containers/.worktrees/release-2.1.55\"\n}",
+  "action": "retake",
+  "actor": "wphillipmoore on Renegade (vrg-release --resume)",
+  "at": "2026-12-08T17:53:25Z",
+  "old": "",
   "rearmed": [],
-  "reason": "release 2.1.55 is blocked at merge-release by two tar-8-only node-tar CVEs; the fix, vergil-containers#1115, cannot merge while the lock is held"
+  "reason": "release 2.1.55 (vergil-project/vergil-containers#1113) resumed at merge-release, and no release lock was held"
 }
