@@ -107,6 +107,13 @@ image only). cargo-llvm-cov (the rust image only) is auto-managed the same way,
 through its `ARG CARGO_LLVM_COV_VERSION=` pin, though it is built from
 crates.io with `cargo install --locked` rather than downloaded.
 
+D2 (`common/d2.dockerfile`, in `base`) is not auto-managed. It is a
+**deliberate reproducibility hold**: it is pinned at `0.10.1`, recorded in
+`pins.yml` as an `active` pin with a null `inducing_release`, and the daily
+refresh never moves it (it is not in the bumper's repo map). Its `reason`
+records that the hold is not a break-hold. Rendered diagrams change only when
+a human bumps the version in the fragment and in `pins.yml` together.
+
 They stay pinned in source (hermetic, reproducible, revertible) while the daily
 `upstream-refresh` job in
 [`ops.yml`](https://github.com/vergil-project/vergil-containers/blob/develop/.github/workflows/ops.yml)

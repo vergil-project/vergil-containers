@@ -526,6 +526,10 @@ def test_pkg_os_upgrade_reruns_on_a_new_upgrade_date():
         end = next(i for i, line in enumerate(run) if not line.endswith("\\"))
         step = "\n".join(run[:end + 1])
         assert 'case "${UPGRADE_DATE:-}" in' in step, key
+        # vergil-containers#1086: the case accepts the UTC date and the publish
+        # run's UTC timestamp, and nothing else.
+        assert ("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|"
+                "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z)") in step, key
         assert "exit 1" in step, key
         assert _UPGRADE_RE.search(step), key
         assert not _UPGRADE_RE.search("\n".join(lines[:declared[0]])), key
@@ -664,7 +668,7 @@ def test_ts_node_overrides_the_family_npm_dependencies():
 def test_tar_8_only_findings_are_a_dated_ignore_group():
     ignore = (LIVE_ROOT / ".trivyignore").read_text().splitlines()
     group = [line for line in ignore if re.fullmatch(r"CVE-2026-1402\d\d exp:2026-12-31", line)]
-    assert len(group) == 16
+    assert len(group) == 19
 
 
 def test_core_fragments_are_base_only():

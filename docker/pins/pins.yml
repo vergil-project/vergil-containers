@@ -132,3 +132,17 @@ pins:
   # yq (mikefarah/yq) in base (#884) comes from its release binary, so it joins
   # the auto-managed set. Every image built on base inherits it.
   yq:          {constraint: "latest, auto-bumped daily", inducing_release: null, deterministic: false, reason: "auto-managed (#884) — GitHub release binary URL embeds the version, and its per-architecture sha256 is pinned in source beside it (#945) and verified at build; the daily upstream-refresh job in ops.yml floats the version and writes the digests from the release's multi-hash checksums (SHA-256 column located through checksums_hashes_order) in the same PR.", state: auto-managed, tracking_issue: null}
+  # d2 in base (epic vergil-project/.github#2053, spec §7.3) comes from its
+  # release archive, pinned at 0.10.1 in docker/common/d2.dockerfile. It is a
+  # DELIBERATE REPRODUCIBILITY HOLD, not auto-managed: the daily refresh never
+  # floats it (resolve_latest.py does not list d2), so the fleet's rendered
+  # diagrams change only when a human bumps the version. `active` is the only
+  # state that fits a pin held in source; its inducing_release stays null
+  # because no upstream release broke us, so the reason carries the difference.
+  d2:
+    constraint: "==0.10.1"
+    inducing_release: null
+    deterministic: true
+    reason: "Deliberate reproducibility hold, not a Tenet-6 break-hold: no upstream release broke us, so inducing_release is null. D2 is pinned at 0.10.1, the version the epic-visuals sample was rendered with, and the layout is elk, so rendered SVGs do not change until a human bumps the version in docker/common/d2.dockerfile and here together. The daily upstream-refresh job never floats d2. The bump is a reviewed, by-hand change (epic vergil-project/.github#2053)."
+    state: active
+    tracking_issue: null

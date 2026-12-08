@@ -307,16 +307,17 @@ def test_versions_emits_a_matrix_and_arch_matrix_per_tier(tmp_path):
         ("base", "amd64"), ("base", "arm64")}
 
 
-def test_versions_emits_the_runs_utc_date_once(tmp_path):
-    # vergil-containers#845: one UTC date per run, for every tier and arch.
+def test_versions_emits_the_runs_utc_timestamp_once(tmp_path):
+    # vergil-containers#845, #1086: one UTC timestamp per run, for every tier
+    # and arch. Its date part is the run's UTC date.
     assert _job("versions")["outputs"]["upgrade-date"] == "${{ steps.read.outputs.upgrade-date }}"
     before = datetime.now(timezone.utc).date().isoformat()
     result = _read_matrix(tmp_path, MATRIX_JSON.read_text())
     after = datetime.now(timezone.utc).date().isoformat()
     assert result.returncode == 0, result.stderr
-    date = _outputs(tmp_path / "out")["upgrade-date"]
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)
-    assert date in (before, after)
+    stamp = _outputs(tmp_path / "out")["upgrade-date"]
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{6}Z", stamp)
+    assert stamp[:10] in (before, after)
 
 
 def test_versions_splits_a_tree_into_tiers(tmp_path):
@@ -429,6 +430,7 @@ def test_build_resolves_its_args_and_parent_before_building():
 
 
 DATE = "2026-11-12"
+TIMESTAMP = "2026-11-12T153045Z"
 PLAIN_DOCKERFILE = "FROM scratch\n"
 UPGRADE_DOCKERFILE = "FROM scratch\nARG UPGRADE_DATE\nRUN true\n"
 
@@ -494,7 +496,16 @@ def test_resolve_passes_no_upgrade_date_to_an_image_that_does_not_declare_it(tmp
     assert "UPGRADE_DATE" not in out
 
 
-@pytest.mark.parametrize("date", ["", "20261112", "2026-11-12 x"])
+def test_resolve_passes_a_publish_timestamp_to_an_image_that_declares_it(tmp_path):
+    # vergil-containers#1086: a publish run's UPGRADE_DATE is a UTC timestamp,
+    # passed through unchanged.
+    result, out = _resolve(tmp_path, {"RHEL_VERSION": "9"}, None, dockerfile=UPGRADE_DOCKERFILE, upgrade_date=TIMESTAMP)
+    assert result.returncode == 0, result.stderr
+    assert out.splitlines() == ["build-args<<BUILD_ARGS_EOF", "RHEL_VERSION=9", f"UPGRADE_DATE={TIMESTAMP}", "BUILD_ARGS_EOF"]
+
+
+@pytest.mark.parametrize("date", ["", "20261112", "2026-11-12 x", "2026-11-12T1530Z", "2026-11-12T153045",
+                                  "2026-11-12 153045Z", "2026-11-12T153045Z x", "2026-11-12T15:30:45Z"])
 def test_resolve_refuses_a_missing_or_malformed_upgrade_date(tmp_path, date):
     result, out = _resolve(tmp_path, {}, None, dockerfile=UPGRADE_DOCKERFILE, upgrade_date=date)
     assert result.returncode != 0

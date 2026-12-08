@@ -24,17 +24,19 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # package, and /usr/bin/gpg resolves to whichever package provides it. The
 # dnf cache is removed, as package lists are on apt.
 #
-# UPGRADE_DATE is the build's UTC date (YYYY-MM-DD), which every builder
-# passes (cd-docker-publish.yml, scripts/bin/pr-image-build, docker/build.sh).
-# A build argument's value is part of the cache key of each RUN after its ARG,
-# so this layer, and so the upgrade, is rebuilt on the first build of each UTC
-# day and reused only within that day (vergil-containers#845). Without it the
-# key is only the base digest and the RUN text, and an old upgrade is reused
-# until the base image changes. A missing or malformed date fails the build.
+# UPGRADE_DATE is passed by every builder (cd-docker-publish.yml,
+# scripts/bin/pr-image-build, docker/build.sh). A publish run passes its UTC
+# timestamp (YYYY-MM-DDTHHMMSSZ), so no two publishes share this layer, even
+# through the registry cache, which every publish writes; PR CI and local
+# builds pass the UTC date (YYYY-MM-DD). A build argument's value is part of the
+# cache key of each RUN after its ARG, so this layer, and so the upgrade, is
+# rebuilt whenever the value changes (vergil-containers#845, #1086). Without it
+# the key is only the base digest and the RUN text, and an old upgrade is reused
+# until the base image changes. A missing or malformed value fails the build.
 ARG UPGRADE_DATE
 RUN case "${UPGRADE_DATE:-}" in \
-      [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) echo "OS upgrade of ${UPGRADE_DATE}" ;; \
-      *) echo "UPGRADE_DATE must be the build's UTC date (YYYY-MM-DD), not '${UPGRADE_DATE:-}'" >&2; exit 1 ;; \
+      [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) echo "OS upgrade of ${UPGRADE_DATE}" ;; \
+      *) echo "UPGRADE_DATE must be the UTC date (YYYY-MM-DD) or a UTC timestamp (YYYY-MM-DDTHHMMSSZ), not '${UPGRADE_DATE:-}'" >&2; exit 1 ;; \
     esac && \
     dnf upgrade -y && \
     dnf install -y --setopt=install_weak_deps=False \

@@ -160,6 +160,9 @@ def render(root: Path, latest: dict[str, str], installed: dict[str, dict[str, st
 # is the drift-tracker's job, not this internal-state report.
 _REPORT_ONLY_REPOS = {
     "go-test-coverage": "vladopajic/go-test-coverage",
+    # d2 is a deliberate hold (epic vergil-project/.github#2053), never floated
+    # by the bumper, so it is report-only here; its latest is shown, not acted on.
+    "d2": "d2lang/d2",
 }
 _GITHUB_REPOS = {**resolve_latest.TOOL_REPOS, **_REPORT_ONLY_REPOS}
 

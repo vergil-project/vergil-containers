@@ -90,8 +90,10 @@ jobs:
   # MAX_DEPTH), three outputs: `matrix-N` (the entries, one publish job each),
   # `arch-matrix-N` (each entry once per architecture, with the native runner
   # that builds it) and `has-N` ("true" or "false"; an empty tier's jobs are
-  # skipped). One more, `upgrade-date`, is this run's UTC date (YYYY-MM-DD),
-  # which every image that declares the UPGRADE_DATE build arg is built with.
+  # skipped). One more, `upgrade-date`, is this run's UTC timestamp
+  # (YYYY-MM-DDTHHMMSSZ), which every image that declares the UPGRADE_DATE build
+  # arg is built with: no two publish runs share it, so no two share the
+  # pkg- images' OS-upgrade layer.
   # And `sha`, the commit this run builds: `ref` (or the caller's commit)
   # resolved once, here, and checked out by every other job. A nightly passes a
   # branch name, and without the pin a branch that moved mid-run would have the
@@ -161,10 +163,12 @@ jobs:
             has="$(jq -r --argjson t "$tier" 'any(.include[]; .depth == $t)' "$matrix_json")"
             outputs+="matrix-${tier}=${matrix}"$'\n'"arch-matrix-${tier}=${arch_matrix}"$'\n'"has-${tier}=${has}"$'\n'
           done
-          # The UTC date every image that declares UPGRADE_DATE (the pkg-
+          # The UTC timestamp every image that declares UPGRADE_DATE (the pkg-
           # images' OS upgrade) is built with: computed once, so every tier and
-          # architecture of this run gets the same one (vergil-containers#845).
-          outputs+="upgrade-date=$(date -u +%Y-%m-%d)"$'\n'
+          # architecture of this run gets the same one, and a finer key than the
+          # date so a same-day publish never reuses an earlier run's upgrade
+          # layer from the registry cache (vergil-containers#845, #1086).
+          outputs+="upgrade-date=$(date -u +%Y-%m-%dT%H%M%SZ)"$'\n'
           printf '%s' "$outputs" >> "$GITHUB_OUTPUT"
 
       # Every image of this run is labelled org.opencontainers.image.version
@@ -281,8 +285,10 @@ jobs:
       # carries the core build args, CORE_PYTHON and CORE_NODE_*), and a child
       # also gets PARENT_IMAGE, its parent by digest. An
       # image whose Dockerfile declares UPGRADE_DATE (the pkg- images, before
-      # their OS upgrade) gets the run's UTC date, so the upgrade's cached
-      # layer is reused only within that day (vergil-containers#845).
+      # their OS upgrade) gets the run's UTC timestamp (YYYY-MM-DDTHHMMSSZ), so
+      # the upgrade's cached layer is shared by this run's tiers, architectures
+      # and retries but never reused by another publish run (vergil-containers
+      # #845, #1086).
       - name: Resolve the build arguments
         id: args
         env:
@@ -306,8 +312,8 @@ jobs:
             exit 1
           fi
           if grep -q '^ARG UPGRADE_DATE$' "$DOCKERFILE"; then
-            if ! [[ "$UPGRADE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
-              echo "::error title=No upgrade date::${REPO}:${VERSION} declares UPGRADE_DATE, but the versions job's upgrade-date is '${UPGRADE_DATE}', not a YYYY-MM-DD date."
+            if ! [[ "$UPGRADE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{6}Z)?$ ]]; then
+              echo "::error title=No upgrade date::${REPO}:${VERSION} declares UPGRADE_DATE, but the versions job's upgrade-date is '${UPGRADE_DATE}', not a YYYY-MM-DD date or a YYYY-MM-DDTHHMMSSZ timestamp."
               exit 1
             fi
             pairs+=("UPGRADE_DATE=${UPGRADE_DATE}")
