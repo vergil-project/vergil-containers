@@ -94,6 +94,8 @@ carries them because it is built `FROM` `dev-base`:
 - **`opentofu.dockerfile`** — OpenTofu, from its release tarball.
 - **`yq.dockerfile`** — mikefarah's Go yq, the one the GitHub-hosted
   runners carry, from its release binary.
+- **`d2.dockerfile`** — D2, the diagram renderer, from its release archive.
+  Its version is a deliberate hold: the daily refresh never bumps it.
 - **`rpm.dockerfile`** — The distro's `rpm`, the peer of `dpkg`, for
   inspecting `.rpm` packages and comparing versions (`rpm.vercmp`).
 - **`createrepo-c.dockerfile`** — The distro's `createrepo_c`, for the
@@ -197,6 +199,7 @@ downloads a checksum file beside the artifact.
 | Tool | Verification | Algorithm |
 | --- | --- | --- |
 | actionlint | Digest pinned in source | SHA-256 |
+| d2 | Digest pinned in source | SHA-256 |
 | git-cliff | Digest pinned in source (computed by the refresh) | SHA-256 |
 | hadolint | Digest pinned in source | SHA-256 |
 | nfpm | Digest pinned in source | SHA-256 |

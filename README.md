@@ -150,6 +150,7 @@ Every language image includes:
 - **nfpm**, **rpm** — build and inspect `.deb`/`.rpm` packages
 - **pandoc** — convert Markdown to `.docx`/HTML
 - **jq**, **yq** (mikefarah's Go yq) — JSON and YAML processing
+- **d2** — renders D2 diagrams to SVG; its version is a deliberate hold, not auto-bumped
 - git, curl, **openssh-client** (SSH for git remote operations)
 
 Tool versions are deliberately not listed here, because a hand-copied list

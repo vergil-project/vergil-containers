@@ -62,6 +62,7 @@ RUN apt-get update && \
 # @include common/security-tools.dockerfile
 # @include common/opentofu.dockerfile
 # @include common/yq.dockerfile
+# @include common/d2.dockerfile
 # @include common/rpm.dockerfile
 # @include common/createrepo-c.dockerfile
 # @include common/pandoc.dockerfile
