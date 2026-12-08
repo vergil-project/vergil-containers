@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.1.55] - 2026-12-08
+
+### Bug fixes
+
+- extend the bundled-npm ignore group to the new findings (#1099) (#1100)
+- extend the bundled-npm ignore group to the new finding (#1105) (#1106)
+
+### CI
+
+- suppress the two tar-8-only node-tar findings (#1115) (#1116)
+
+### Chores
+
+- sync the managed files with the released templates (#1092)
+- refresh upstream inputs (#1093)
+- sync the managed files with the released templates (#1094)
+- refresh upstream inputs (#1103)
+- refresh upstream inputs (#1110)
+
+### Documentation
+
+- link Languages and Operations from the home page (#1101) (#1102)
+- add the Mermaid fence and pinned runtime to the site (#1111)
+
+### Features
+
+- key the pkg- OS-upgrade layer by the publish run's UTC timestamp (#1098)
+- add the pinned D2 binary to the base image (#1112)
+
 ## [2.1.54] - 2026-12-02
 
 ### Bug fixes
