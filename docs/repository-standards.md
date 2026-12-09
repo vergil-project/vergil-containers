@@ -79,4 +79,4 @@ The script detects the target branch and merge strategy automatically.
 
 - No primary runtime language — this repo contains Dockerfiles, shell scripts,
   and Markdown documentation.
-- No language-specific CI (no ruff, mypy, pytest, etc.).
+- No language-specific CI (no ruff, ty, pytest, etc.).
