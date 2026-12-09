@@ -120,7 +120,7 @@ while [ "$i" -lt "$count" ]; do
     parent_version="$(jq -r '.parent.version' <<<"$entry")"
     if [ "$(jq -r '.["parent-local"]' <<<"$entry")" = "true" ]; then
       parent_tag="${LOCAL_REGISTRY}/pr/${parent_lang}:${parent_version}"
-      if ! printf '%s\n' "$pushed" | grep -qxF -- "$parent_tag"; then
+      if ! grep -qxF -- "$parent_tag" <<<"$pushed"; then
         echo "::error title=Parent not built::${image} (${arch}) is built FROM dev-${parent_lang}:${parent_version}, which this change also rebuilds and which was not built in this job (see its error above), so ${image} is not built either."
         record "$image" "parent not built"
         continue
