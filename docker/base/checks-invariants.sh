@@ -198,7 +198,7 @@ core_tools_run() {
   }
   # ansible-lint warns that the setup is broken when its environment's bin is
   # not on PATH, unless the environment is under a uv/tools directory.
-  if ansible-lint --version 2>&1 | grep -q 'PATH altered'; then
+  if grep -q 'PATH altered' < <(ansible-lint --version 2>&1); then
     say "ansible-lint warns that PATH was altered: its environment is not under a uv/tools directory"
     rc=1
   fi

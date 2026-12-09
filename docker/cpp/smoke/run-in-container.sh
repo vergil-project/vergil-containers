@@ -51,7 +51,7 @@ if ! command -v gcov >/dev/null 2>&1; then
 fi
 gcov --version | head -1
 if [[ "${CXX:-}" == clang* ]]; then
-  if ! gcov --version 2>&1 | grep -qi llvm; then
+  if ! grep -qi llvm < <(gcov --version 2>&1); then
     echo "SMOKE FAIL: Clang-image gcov did not dispatch to llvm-cov" >&2
     exit 1
   fi
