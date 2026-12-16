@@ -16,9 +16,9 @@
 # The tarball holds a uv-<triple>/ directory with uv and uvx; both land in
 # /usr/local/bin.
 ARG TARGETARCH
-ARG UV_VERSION=0.13.14
-ARG UV_SHA256_AMD64=7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
-ARG UV_SHA256_ARM64=491d65a789c851fd4c05d7bcd053086bcfd0c949f4bacf80dff267da2d2b16bc
+ARG UV_VERSION=0.13.16
+ARG UV_SHA256_AMD64=26978cb79bfc8ce241cbe9d991003bd83a261c4e585d54c8a02901ee4783f806
+ARG UV_SHA256_ARM64=749fd234af76f25cbcce0d2d2e9be86e3c0d66fbfe41d8154f29f29b9face1fe
 
 RUN case "${TARGETARCH}" in \
       amd64) UV_TRIPLE=x86_64-unknown-linux-gnu; UV_SHA256="${UV_SHA256_AMD64}" ;; \

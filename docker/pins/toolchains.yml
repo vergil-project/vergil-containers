@@ -25,28 +25,28 @@ toolchains:
   python:
     "3.15":
       version: "3.15.3"
-      release: "20261208"
+      release: "20261215"
       sha256:
-        amd64: "aa9a9d591b566a524547a894752c152762b2d91dc02a3e0096a5d1fd9efa69d6"
-        arm64: "c35f99d7b67efd4d1c76d610f0d72752bcd42d6f00bf59d141b3118e0dc270f7"
+        amd64: "77d546b24ce1aa47a12680ce41ed6daab65f55777fe56de6592a1bab71dbe49f"
+        arm64: "0d8b85bd41118a9fcb280fd246473671ed0ff97549cdc01908709ccb2f00ba6b"
     "3.14":
       version: "3.14.11"
-      release: "20261208"
+      release: "20261215"
       sha256:
-        amd64: "042d35ca441d37afc253fd45f4fd73304b76f37f7d94029d6d40811ba0fee144"
-        arm64: "93cecc99506d9eea155aa4aa9e960209d5e68166ee5b39a128a4739514b5c7a1"
+        amd64: "a4077fcbc4043af06bde0e6739bacc660dcbacb52d39d0f69287031f6113d018"
+        arm64: "5426f31ae33f3ace9fed4fea4a381ba8d2592792778933de9e44ca20e2a1805c"
     "3.13":
       version: "3.13.18"
-      release: "20261208"
+      release: "20261215"
       sha256:
-        amd64: "6e24eee2abe08fd5947b9ca12511eafdfc4bf26a78567e085c2e08cfd039d685"
-        arm64: "b11552277e2438aacaf51c7f74da718e58a4cac9164d468aa18977b2bc270182"
+        amd64: "f047c0214cc4e037b2189b0d48be9e499bb51d8342fe981d4584b2e1414f9740"
+        arm64: "afa942232391bfac4d2be350fc27cb5d9cff324ec3f1e6c512d7d3d9d59d8737"
     "3.12":
       version: "3.12.16"
-      release: "20261208"
+      release: "20261215"
       sha256:
-        amd64: "806a07aa04d11dc3d630be26c1b17b282a87b306044dd5c21adaea0a43f05998"
-        arm64: "6726c9862595a65f3747d0fee00c94a4be6c2279a594cd164805bca3b8d25dea"
+        amd64: "bcf13b51a5db1de95ae4e72498c0d46f14dd79a7fee55b58cb7f4166687b9093"
+        arm64: "71bdb4f0109369e12e46517eaf12b0b665164afa7742845e7bca9344ae66e7ae"
   go:
     "1.27":
       version: "1.27.5"
