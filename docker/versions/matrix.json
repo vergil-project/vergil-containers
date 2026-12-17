@@ -58,9 +58,9 @@
       "build-args": {
         "PYTHON_VERSION": "3.15",
         "TOOLCHAIN_VERSION": "3.15.3",
-        "TOOLCHAIN_SHA256_AMD64": "aa9a9d591b566a524547a894752c152762b2d91dc02a3e0096a5d1fd9efa69d6",
-        "TOOLCHAIN_SHA256_ARM64": "c35f99d7b67efd4d1c76d610f0d72752bcd42d6f00bf59d141b3118e0dc270f7",
-        "PBS_RELEASE": "20261208"
+        "TOOLCHAIN_SHA256_AMD64": "77d546b24ce1aa47a12680ce41ed6daab65f55777fe56de6592a1bab71dbe49f",
+        "TOOLCHAIN_SHA256_ARM64": "0d8b85bd41118a9fcb280fd246473671ed0ff97549cdc01908709ccb2f00ba6b",
+        "PBS_RELEASE": "20261215"
       },
       "parent": {
         "language": "base",
@@ -74,9 +74,9 @@
       "build-args": {
         "PYTHON_VERSION": "3.14",
         "TOOLCHAIN_VERSION": "3.14.11",
-        "TOOLCHAIN_SHA256_AMD64": "042d35ca441d37afc253fd45f4fd73304b76f37f7d94029d6d40811ba0fee144",
-        "TOOLCHAIN_SHA256_ARM64": "93cecc99506d9eea155aa4aa9e960209d5e68166ee5b39a128a4739514b5c7a1",
-        "PBS_RELEASE": "20261208"
+        "TOOLCHAIN_SHA256_AMD64": "a4077fcbc4043af06bde0e6739bacc660dcbacb52d39d0f69287031f6113d018",
+        "TOOLCHAIN_SHA256_ARM64": "5426f31ae33f3ace9fed4fea4a381ba8d2592792778933de9e44ca20e2a1805c",
+        "PBS_RELEASE": "20261215"
       },
       "parent": {
         "language": "base",
@@ -90,9 +90,9 @@
       "build-args": {
         "PYTHON_VERSION": "3.13",
         "TOOLCHAIN_VERSION": "3.13.18",
-        "TOOLCHAIN_SHA256_AMD64": "6e24eee2abe08fd5947b9ca12511eafdfc4bf26a78567e085c2e08cfd039d685",
-        "TOOLCHAIN_SHA256_ARM64": "b11552277e2438aacaf51c7f74da718e58a4cac9164d468aa18977b2bc270182",
-        "PBS_RELEASE": "20261208"
+        "TOOLCHAIN_SHA256_AMD64": "f047c0214cc4e037b2189b0d48be9e499bb51d8342fe981d4584b2e1414f9740",
+        "TOOLCHAIN_SHA256_ARM64": "afa942232391bfac4d2be350fc27cb5d9cff324ec3f1e6c512d7d3d9d59d8737",
+        "PBS_RELEASE": "20261215"
       },
       "parent": {
         "language": "base",
@@ -106,9 +106,9 @@
       "build-args": {
         "PYTHON_VERSION": "3.12",
         "TOOLCHAIN_VERSION": "3.12.16",
-        "TOOLCHAIN_SHA256_AMD64": "806a07aa04d11dc3d630be26c1b17b282a87b306044dd5c21adaea0a43f05998",
-        "TOOLCHAIN_SHA256_ARM64": "6726c9862595a65f3747d0fee00c94a4be6c2279a594cd164805bca3b8d25dea",
-        "PBS_RELEASE": "20261208"
+        "TOOLCHAIN_SHA256_AMD64": "bcf13b51a5db1de95ae4e72498c0d46f14dd79a7fee55b58cb7f4166687b9093",
+        "TOOLCHAIN_SHA256_ARM64": "71bdb4f0109369e12e46517eaf12b0b665164afa7742845e7bca9344ae66e7ae",
+        "PBS_RELEASE": "20261215"
       },
       "parent": {
         "language": "base",
